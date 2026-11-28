@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Cold_Calling_Agent · Vantora · Alex | Mohammad Rohaan</title>
-<meta name="description" content="Detailed case study: AI cold-calling voice agent with browser + outbound, English/Urdu lock, recordings archive, APIs, and setup.">
+<meta name="description" content="Detailed case study: AI cold-calling voice agent with login lock, browser + outbound, English/Urdu lock, A/P/V recording badges, and a permanent archive.">
 <meta name="author" content="Mohammad Rohaan">
 <meta name="theme-color" content="#0b1220">
 <link rel="canonical" href="https://rohaan2802.github.io/Cold_Calling_Agent/">
@@ -29,6 +29,9 @@
 <li><a href="#features">Features</a></li>
 <li><a href="#inside">Inside</a></li>
 <li><a href="#architecture">Architecture</a></li>
+<li><a href="#badges">Badges</a></li>
+<li><a href="#access">Access</a></li>
+<li><a href="#lockout">Lockout</a></li>
 <li><a href="#setup">Setup</a></li>
 <li><a href="#demo">Demo</a></li>
 <li><a href="#gallery">Screenshots</a></li>
@@ -53,7 +56,7 @@
 <h1>Cold_Calling_Agent</h1>
 <p class="lead">Detailed recruiter case study for an AI outbound voice agent: live browser calls, US outbound dialer, English/Urdu language lock, recordings with transcripts, hybrid history, and a free permanent archive on GitHub/Vercel.</p>
 <div class="badges">
-<a href="https://github.com/rohaan2802/Cold_Calling_Agent/tree/main/web" target="_blank" rel="noopener"><img src="https://img.shields.io/badge/Next.js-15-black?style=for-the-badge&amp;logo=nextdotjs&amp;logoColor=white" alt="Next.js 15" height="28"></a>
+<a href="https://github.com/rohaan2802/Cold_Calling_Agent/tree/main/web" target="_blank" rel="noopener"><img src="https://img.shields.io/badge/Next.js-16-black?style=for-the-badge&amp;logo=nextdotjs&amp;logoColor=white" alt="Next.js 16" height="28"></a>
 <a href="https://github.com/rohaan2802/Cold_Calling_Agent/tree/main/web" target="_blank" rel="noopener"><img src="https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&amp;logo=typescript&amp;logoColor=white" alt="TypeScript" height="28"></a>
 <a href="https://github.com/rohaan2802/Cold_Calling_Agent" target="_blank" rel="noopener"><img src="https://img.shields.io/badge/Voice-VAPI-0f766e?style=for-the-badge" alt="VAPI" height="28"></a>
 <a href="https://github.com/rohaan2802/Cold_Calling_Agent" target="_blank" rel="noopener"><img src="https://img.shields.io/badge/LLM-Groq-f55036?style=for-the-badge" alt="Groq" height="28"></a>
@@ -97,7 +100,7 @@
 <div class="grid">
 <div class="card"><span class="tag">Product</span><h3>Call Agent</h3><p>Browser mic sessions with English or Urdu lock and natural turn-taking.</p></div>
 <div class="card"><span class="tag">Telephony</span><h3>Outbound dialer</h3><p>Place real +1 calls through a VAPI phone number when credits allow.</p></div>
-<div class="card"><span class="tag">Ops</span><h3>Permanent archive</h3><p>Webhook / Pull / weekly cron → GitHub → Vercel <code>(A)</code> badges.</p></div>
+<div class="card"><span class="tag">Ops</span><h3>Permanent archive</h3><p>Webhook / Pull / daily cron → verified GitHub commit → Vercel. Badges: <code>(A)</code> archived, <code>(P)</code> archiving, <code>(V)</code> live VAPI.</p></div>
 <div class="card"><span class="tag">Stack</span><h3>Next.js · VAPI · Groq</h3><p>Deepgram Nova-3 STT, Llama 3.3, Elliot TTS V2.</p></div>
 </div>
 </div></div></section>
@@ -113,7 +116,8 @@
 <tr><td>Turn-taking</td><td>Deepgram endpointing + EN LiveKit-style plan</td></tr>
 <tr><td>Urdu mute recovery</td><td>Soft <code>say</code> rescue if Elliot stalls</td></tr>
 <tr><td>Outbound US dialer</td><td><code>POST /api/outbound</code> with E.164 validation</td></tr>
-<tr><td>Hybrid history</td><td><code>(A)</code> archive + <code>(V)</code> live VAPI rows</td></tr>
+<tr><td>Hybrid history</td><td><code>(A)</code> archived, <code>(P)</code> archiving, <code>(V)</code> live VAPI — legend in the app</td></tr>
+<tr><td>Login lock</td><td>Every page goes to <code>/login</code>; APIs return 401 without a session</td></tr>
 <tr><td>Hard Refresh</td><td>Reloads data without blanking the UI</td></tr>
 <tr><td>Rename / delete on Vercel</td><td>GitHub Contents API via <code>githubSync.ts</code></td></tr>
 </tbody>
@@ -127,7 +131,7 @@
 <div class="table-wrap reveal"><table>
 <thead><tr><th>Path</th><th>Role</th></tr></thead>
 <tbody>
-<tr><td><code>web/</code></td><td>Next.js 15 app (UI + API routes)</td></tr>
+<tr><td><code>web/</code></td><td>Next.js 16 app (UI + API routes)</td></tr>
 <tr><td><code>web/components/TalkToAgent.tsx</code></td><td>Browser Call Agent + language overrides</td></tr>
 <tr><td><code>web/components/OutboundDialer.tsx</code></td><td>US outbound phone form</td></tr>
 <tr><td><code>web/lib/*SystemPrompt.ts</code></td><td>English / Urdu Alex prompts</td></tr>
@@ -147,7 +151,7 @@
 <tr><td>Call Agent</td><td>EN/UR lock, turn-taking, Urdu mute recovery</td></tr>
 <tr><td>Outbound</td><td><code>POST /api/outbound</code> with US validation</td></tr>
 <tr><td>History</td><td>Filters, CSV, hard Refresh without blink</td></tr>
-<tr><td>Archive</td><td>Webhook + Pull + Sunday cron → GitHub</td></tr>
+<tr><td>Archive</td><td>Webhook + Pull + daily cron → verified GitHub commit</td></tr>
 <tr><td>Portfolio</td><td>README + Pages + 24 figures</td></tr>
 </tbody>
 </table></div>
@@ -158,7 +162,7 @@
 <div class="table-wrap reveal"><table>
 <thead><tr><th>Layer</th><th>Choice</th></tr></thead>
 <tbody>
-<tr><td>UI / API</td><td>Next.js 15 + TypeScript</td></tr>
+<tr><td>UI / API</td><td>Next.js 16 + TypeScript</td></tr>
 <tr><td>Voice</td><td>VAPI (web + phone)</td></tr>
 <tr><td>STT</td><td>Deepgram Nova-3</td></tr>
 <tr><td>LLM</td><td>Groq Llama 3.3</td></tr>
@@ -171,7 +175,7 @@
 
 <section id="architecture"><div class="container">
 <h2 class="reveal">Architecture</h2>
-<p class="sub reveal">Voice: Browser/Phone → VAPI → Deepgram → Groq → Elliot. Ops: webhook → GitHub Action → call-archive → Vercel.</p>
+<p class="sub reveal">Voice: Browser/Phone → VAPI → Deepgram → Groq → Elliot. Ops: login session → webhook (shared secret) → GitHub Action → call-archive → Vercel.</p>
 <pre class="tree reveal">web/
 ├── app/page.tsx · calls/ · api/outbound · api/webhook · api/calls · api/archive/sync
 ├── components/TalkToAgent · OutboundDialer · CallHistory · CallDetail
@@ -180,10 +184,27 @@
 <div class="table-wrap reveal"><table>
 <thead><tr><th>Badge</th><th>Meaning</th></tr></thead>
 <tbody>
-<tr><td><code>(A)</code></td><td>Permanent archive on GitHub/Vercel</td></tr>
-<tr><td><code>(V)</code></td><td>Live VAPI row (may expire with provider retention)</td></tr>
+<tr><td><code>(A)</code></td><td>Archived — row and verified audio file are both on GitHub</td></tr>
+<tr><td><code>(P)</code></td><td>Archiving — row listed, audio file not on GitHub yet</td></tr>
+<tr><td><code>(V)</code></td><td>Live VAPI only — not archived yet (audio may expire in ~14 days)</td></tr>
 </tbody>
 </table></div>
+<p class="reveal">Full legend: <a href="#badges">Call History Badges</a>.</p>
+</div></section>
+
+<section id="badges"><div class="container">
+<h2 class="reveal">Call History Badges</h2>
+<p class="sub reveal">These badges appear next to every call in Call History and on the call detail page, with a legend and hover tooltips. They answer one question: where is this recording stored right now?</p>
+<p class="reveal">VAPI only keeps audio for about <strong>14 days</strong>. This app copies finished calls into a permanent GitHub archive so they still play after that window. A badge becomes <code>(A)</code> only when <strong>both</strong> the index row and a real audio file (at least 1 KB, valid audio bytes) are on GitHub <code>main</code> — a row alone is not enough.</p>
+<div class="table-wrap reveal"><table>
+<thead><tr><th>Badge</th><th>What it shows</th><th>Why it exists</th></tr></thead>
+<tbody>
+<tr><td><code>(A)</code> Archive</td><td>The history row and a verified audio file are both on GitHub. Playback is permanent.</td><td>So the recording still plays after VAPI’s retention ends.</td></tr>
+<tr><td><code>(P)</code> Archiving</td><td>The call is already listed, but the audio file has not arrived on GitHub yet (still uploading, or only a tiny stub was saved). Playback still comes from VAPI.</td><td>A short in-between state after Pull or the webhook. Should become <code>(A)</code> in about 1–3 minutes.</td></tr>
+<tr><td><code>(V)</code> Live VAPI</td><td>The call exists only on VAPI so far. It has not been copied into the archive.</td><td>Lets you see and play a brand-new call immediately. Press Pull, or wait for the webhook or the daily job — otherwise the audio can expire after ~14 days.</td></tr>
+</tbody>
+</table></div>
+<p class="reveal">Default history is hybrid (<code>HISTORY_INCLUDE_VAPI=1</code>). Set it to <code>0</code> for archive-only.</p>
 </div></section>
 
 <section id="api"><div class="container">
@@ -197,24 +218,64 @@
 <tr><td class="cell-nowrap">PATCH&nbsp;/&nbsp;DELETE</td><td><code>/api/calls/[id]</code></td><td>Rename / delete</td></tr>
 <tr><td>GET</td><td><code>/api/calls/[id]/recording</code></td><td>Audio stream</td></tr>
 <tr><td>POST</td><td><code>/api/outbound</code></td><td>Start US outbound call</td></tr>
-<tr><td>POST</td><td><code>/api/webhook</code></td><td>End-of-call archive dispatch</td></tr>
-<tr><td>POST</td><td><code>/api/archive/sync</code></td><td>Manual Pull</td></tr>
+<tr><td>POST</td><td><code>/api/webhook</code></td><td>End-of-call archive dispatch (requires <code>X-Vapi-Secret</code>)</td></tr>
+<tr><td class="cell-nowrap">POST&nbsp;/&nbsp;GET</td><td><code>/api/archive/sync</code></td><td>Manual Pull / archive status (signed in)</td></tr>
+<tr><td>POST</td><td><code>/api/auth/login</code> · <code>/api/auth/logout</code></td><td>Sign in / sign out</td></tr>
 </tbody>
 </table></div>
+<p class="reveal">Every other route requires a signed session cookie. Details: <a href="#access">Login lock</a>.</p>
 </div></section>
 
 <section id="env"><div class="container">
 <h2 class="reveal">Environment Variables</h2>
-<p class="sub reveal">Copy <code>.env.example</code> → <code>.env</code>. Never commit secrets.</p>
+<p class="sub reveal">Copy <code>.env.example</code> → <code>.env</code> and set the same names in Vercel. Never commit real values — the table uses placeholders only. After changing Vercel env vars, redeploy. The full list (including archive-script defaults) is in the <a href="https://github.com/rohaan2802/Cold_Calling_Agent/blob/main/README.md#environment-variables" target="_blank" rel="noopener">README</a>.</p>
 <div class="table-wrap reveal"><table>
-<thead><tr><th>Variable</th><th>Scope</th><th>Role</th></tr></thead>
+<thead><tr><th>Variable</th><th>Required</th><th>What to set / where to get it</th></tr></thead>
 <tbody>
-<tr><td><code>NEXT_PUBLIC_VAPI_PUBLIC_KEY</code></td><td>Public</td><td>Browser VAPI SDK</td></tr>
-<tr><td><code>NEXT_PUBLIC_VAPI_ASSISTANT_ID</code></td><td>Public</td><td>Web assistant id</td></tr>
-<tr><td><code>VAPI_API_KEY</code></td><td>Secret</td><td>Outbound, webhook, archive</td></tr>
-<tr><td><code>VAPI_PHONE_NUMBER_ID</code></td><td>Secret</td><td>Outbound caller id</td></tr>
-<tr><td><code>GITHUB_TOKEN</code> · <code>GITHUB_REPO</code></td><td>Secret</td><td>Rename/delete + archive push</td></tr>
-<tr><td><code>HISTORY_INCLUDE_VAPI</code></td><td>Server</td><td><code>1</code> hybrid (default)</td></tr>
+<tr><td><code>ADMIN_USERNAME</code></td><td>Yes — login</td><td>Login username (3+ characters). From the credentials file generated for this demo (not in the repo).</td></tr>
+<tr><td><code>ADMIN_PASSWORD_HASH</code></td><td>Yes — login</td><td>scrypt hash <code>scrypt$N$r$p$&lt;salt&gt;$&lt;hash&gt;</code> — not the password itself. Same credentials file.</td></tr>
+<tr><td><code>SESSION_SECRET</code></td><td>Yes — login</td><td>32+ random characters. Same credentials file. Changing it signs everyone out.</td></tr>
+<tr><td><code>VAPI_WEBHOOK_SECRET</code></td><td>Yes, or every webhook is 401</td><td>Long random secret (24+). Same credentials file. Set the <strong>same</strong> value in VAPI → Assistant (and Phone Number if it has a Server URL) → Server URL → Secret.</td></tr>
+<tr><td><code>VAPI_API_KEY</code></td><td>Yes, for live history, outbound, archive</td><td>VAPI <strong>private</strong> API key (dashboard → API keys). Also add it as a GitHub Actions secret.</td></tr>
+<tr><td><code>VAPI_PUBLIC_KEY</code> · <code>VAPI_ASSISTANT_ID</code></td><td>Yes, for the Call Agent</td><td>VAPI dashboard public key and assistant id. Sent to the browser only after login. <code>NEXT_PUBLIC_VAPI_*</code> still works as a legacy fallback but is no longer needed.</td></tr>
+<tr><td><code>VAPI_PHONE_NUMBER_ID</code></td><td>Only for outbound</td><td>VAPI dashboard → Phone numbers.</td></tr>
+<tr><td><code>GITHUB_TOKEN</code> · <code>GITHUB_REPO</code></td><td>Yes on Vercel, for Pull / rename / delete / (A) checks</td><td>A GitHub token with <code>contents:write</code> on this repo (classic <code>repo</code> scope is enough, including <code>repository_dispatch</code>). <code>GITHUB_REPO</code> is <code>owner/repo</code>. Optional alias: <code>ARCHIVE_GITHUB_TOKEN</code>.</td></tr>
+<tr><td><code>HISTORY_INCLUDE_VAPI</code></td><td>No (default <code>1</code>)</td><td><code>1</code> hybrid live + archive; <code>0</code> archive-only.</td></tr>
+<tr><td><code>OUTBOUND_MAX_PER_HOUR</code></td><td>No (default <code>10</code>)</td><td>Positive integer, per server instance.</td></tr>
+<tr><td><code>GROQ_API_KEY</code></td><td>No, not read by the Next.js app</td><td>From console.groq.com/keys — usually pasted into the VAPI dashboard, not Vercel.</td></tr>
+</tbody>
+</table></div>
+</div></section>
+
+<section id="access"><div class="container">
+<h2 class="reveal">Login lock and webhook secret</h2>
+<p class="sub reveal">This demo is locked so only the owner can open it.</p>
+<p class="reveal">Every page redirects to <code>/login</code>, and every API returns <code>401</code> without a valid signed session cookie (<code>HttpOnly</code>, <code>Secure</code> in production, <code>SameSite=Lax</code>, 12 hours). The only paths reachable while signed out are <code>/login</code>, <code>POST /api/auth/login</code>, the static files the login page needs, and <code>POST /api/webhook</code> (protected by <code>VAPI_WEBHOOK_SECRET</code>, not the cookie). There are no default passwords. If any of the three login env vars is missing, login returns <code>503</code> until you set them and redeploy. The login page shows a visible lockout note; <code>429</code> errors include a countdown of the remaining wait.</p>
+<p class="reveal"><strong>Webhook:</strong> in VAPI set Server URL to <code>https://&lt;your-vercel-domain&gt;/api/webhook</code> and put the same value as <code>VAPI_WEBHOOK_SECRET</code> in the Secret field. Requests without that header get <code>401</code>.</p>
+<p class="reveal">Lockout rules: <a href="#lockout">Lockout</a>.</p>
+<h3 class="reveal">Archive workflow</h3>
+<ol class="reveal">
+<li>A call ends. VAPI POSTs <code>/api/webhook</code> with <code>X-Vapi-Secret</code>. The app checks the secret, skips a repeat of the same call for 10 minutes, and dispatches the GitHub Action.</li>
+<li>You can also press <strong>Pull latest recordings</strong> (signed in, 60-second cooldown) or wait for the daily cron (03:15 UTC / 08:15 Asia/Karachi).</li>
+<li>The Action runs one job at a time. Each download goes to a temp file and is checked (≥1 KB of real audio) before it is moved into place. A history row is written only after the file is good. Stubs are deleted; missing audio is repaired when VAPI still has it.</li>
+<li>It writes <code>manifest.json</code>, commits the whole archive tree, verifies every new file, and pushes (retries if <code>main</code> moved). The job fails only when a recent recording could not be archived.</li>
+<li>The live site can flip a badge to <code>(A)</code> as soon as GitHub <code>main</code> has the row and the file.</li>
+</ol>
+</div></section>
+
+
+<section id="lockout"><div class="container">
+<h2 class="reveal">Lockout</h2>
+<p class="sub reveal">These numbers match the login code in the app. The login page shows the same rules, and a <code>429</code> message counts down the remaining wait.</p>
+<div class="table-wrap reveal"><table>
+<thead><tr><th>Rule</th><th>What the app does</th></tr></thead>
+<tbody>
+<tr><td>Per IP</td><td><strong>5</strong> failed sign-ins from one IP in <strong>15 minutes</strong> locks that IP for <strong>15 minutes</strong>. During the lock, even the <strong>correct password is rejected</strong> (<code>429</code>). The error and the Sign in button show the remaining wait (for example, “Try again in 12 min 40 sec”).</td></tr>
+<tr><td>Short rate limit</td><td><strong>10</strong> login requests in <strong>1 minute</strong> from one IP (a burst, not necessarily 10 failures) get a short <code>429</code>. This is a 1-minute window, not the 15-minute lock. The message shows how many seconds are left in that window.</td></tr>
+<tr><td>Global cap</td><td><strong>30</strong> failed sign-ins across <strong>all</strong> IPs in <strong>15 minutes</strong> locks <strong>everyone</strong> for <strong>5 minutes</strong>. This is a safety net if a client forges IP headers. The message says sign-in is paused for everyone and shows the remaining wait.</td></tr>
+<tr><td>Successful login</td><td>Clears <strong>that IP’s</strong> failure count only. Other IPs are not affected by a single-IP lock (unless the global cap was hit). The all-visitors cap is <strong>not</strong> cleared by one successful login — it expires with its 15-minute window, or on a redeploy.</td></tr>
+<tr><td>Memory</td><td>Counts live <strong>in memory, per server instance</strong>. A redeploy, restart, or a new Vercel instance <strong>resets</strong> them immediately. Different instances do not share the counter.</td></tr>
+<tr><td>How the owner gets back in</td><td><strong>Wait</strong> until the lock expires (up to 15 minutes for one IP, or 5 minutes if it was the global cap) — the login page shows the remaining time — <strong>or redeploy / restart</strong> the app to clear the counters immediately, then sign in with the credentials file. If the password was forgotten, generate a new scrypt hash, update <code>ADMIN_PASSWORD_HASH</code> in Vercel (and <code>ADMIN_USERNAME</code> if that changed too), and redeploy. The password itself is never stored on the server. Changing <code>SESSION_SECRET</code> signs everyone out but does not clear a lock unless the process also restarts.</td></tr>
 </tbody>
 </table></div>
 </div></section>
@@ -227,15 +288,15 @@
 cd Cold_Calling_Agent
 copy .env.example .env
 cd web &amp;&amp; npm install &amp;&amp; npm run dev</code></pre></div>
-<p class="reveal">Windows: use <code>RUN.cmd</code>. Vercel Root Directory must be <code>web</code>. Point VAPI webhook to <code>/api/webhook</code>.</p>
+<p class="reveal">Windows: use <code>RUN.cmd</code>. Put <code>ADMIN_USERNAME</code>, <code>ADMIN_PASSWORD_HASH</code>, and <code>SESSION_SECRET</code> in <code>web/.env.local</code> (gitignored) for a local login. Vercel Root Directory must be <code>web</code>. Add the env vars above, then in VAPI set Server URL to <code>https://&lt;your-app&gt;/api/webhook</code> and the Secret to the same value as <code>VAPI_WEBHOOK_SECRET</code>.</p>
 </div></section>
 
 <section id="demo"><div class="container">
 <h2 class="reveal">Demo</h2>
 <ol class="reveal">
-<li>Open the <a href="https://web-rouge-xi-23.vercel.app" target="_blank" rel="noopener">live demo</a>.</li>
+<li>Open the <a href="https://web-rouge-xi-23.vercel.app" target="_blank" rel="noopener">live demo</a> and sign in at <code>/login</code>.</li>
 <li>Pick English or Urdu → start Call Agent → allow mic.</li>
-<li>End call → Call History → optional Pull → Refresh for <code>(A)</code>.</li>
+<li>End call → Call History (see the on-page <code>(A)</code> / <code>(P)</code> / <code>(V)</code> legend) → optional Pull → Refresh for <code>(A)</code>.</li>
 <li>Open a recording → play → rename (GitHub-backed on Vercel).</li>
 <li>Optional: try Outbound with a US +1 number if credits allow.</li>
 </ol>
@@ -323,7 +384,8 @@ cd web &amp;&amp; npm install &amp;&amp; npm run dev</code></pre></div>
 <thead><tr><th>Symptom</th><th>Likely fix</th></tr></thead>
 <tbody>
 <tr><td>Call Agent won’t start</td><td>Check <code>NEXT_PUBLIC_VAPI_*</code> + mic permission</td></tr>
-<tr><td>Stuck on <code>(V)</code></td><td>Pull / webhook Action + <code>VAPI_API_KEY</code> secret</td></tr>
+<tr><td>Stuck on <code>(V)</code> or <code>(P)</code></td><td>Pull / webhook or daily Action; check <code>VAPI_API_KEY</code> and <code>VAPI_WEBHOOK_SECRET</code></td></tr>
+<tr><td>Cannot sign in</td><td>Set the three login env vars and redeploy. After 5 failed tries wait up to 15 min (the login page shows the remaining time) or redeploy to clear the lock. Forgotten password: update <code>ADMIN_PASSWORD_HASH</code> and redeploy</td></tr>
 <tr><td>Rename fails on Vercel</td><td>Set <code>GITHUB_TOKEN</code> + <code>GITHUB_REPO</code></td></tr>
 <tr><td>Outbound rejected</td><td>Daily free-number limit or missing phone id</td></tr>
 </tbody>

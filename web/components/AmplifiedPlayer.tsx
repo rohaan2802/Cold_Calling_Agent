@@ -123,7 +123,7 @@ async function amplifyBlobToMaxWav(blob: Blob): Promise<Blob> {
 
 /**
  * Reliable recording player: native audio first (always works), optional loudness boost.
- * Download exports a max-volume WAV (peak-normalized) to the user's device.
+ * Download gives the original file; "Boosted WAV" exports a peak-normalized copy.
  */
 export default function AmplifiedPlayer({
   src,
@@ -183,9 +183,14 @@ export default function AmplifiedPlayer({
       setObjectUrl(src);
       if (!cancelled) setLoadingAudio(false);
 
-      // Background: cache blob for loud download (does not block Play)
+      // Tiny probe (2 bytes) so a missing recording shows a clear message instead of
+      // "no supported sources" — no second full download of the audio.
       try {
-        const res = await fetch(src, { credentials: "same-origin" });
+        const res = await fetch(src, {
+          credentials: "same-origin",
+          headers: { Range: "bytes=0-1" },
+          cache: "no-store",
+        });
         if (cancelled) return;
         const contentType = res.headers.get("content-type") || "";
         if (!res.ok || contentType.includes("application/json")) {
@@ -200,20 +205,7 @@ export default function AmplifiedPlayer({
           }
           return;
         }
-        const raw = await res.blob();
-        if (cancelled) return;
-        const typed =
-          raw.type && raw.type.startsWith("audio")
-            ? raw
-            : new Blob([raw], { type: "audio/mpeg" });
-        if (typed.size < 100) {
-          if (!cancelled) {
-            setError(userMsg("recordingUnavailable"));
-            setObjectUrl(null);
-          }
-          return;
-        }
-        blobRef.current = typed;
+        await res.body?.cancel().catch(() => undefined);
       } catch (e) {
         if (!cancelled) setError(friendlyUserError(e));
       } finally {
@@ -330,25 +322,41 @@ export default function AmplifiedPlayer({
     }
   }
 
-  async function downloadRecording() {
+  function safeBaseName(): string {
+    return downloadName.replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "") || "recording";
+  }
+
+  /** Default download: the original file, untouched (server sets Content-Disposition). */
+  function downloadOriginal() {
+    setError("");
+    const a = document.createElement("a");
+    a.href = `${src}${src.includes("?") ? "&" : "?"}download=1`;
+    a.setAttribute("download", ""); // same-origin: keep the server's filename/extension
+    a.rel = "noopener";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+  }
+
+  /** Optional: peak-normalized loud WAV made in the browser. */
+  async function downloadBoosted() {
     setDownloading(true);
     setError("");
     try {
       let blob = blobRef.current;
       if (!blob) {
         const res = await fetch(src, { credentials: "same-origin" });
-        if (!res.ok) throw new Error(userMsg("recordingDownload"));
+        const ct = res.headers.get("content-type") || "";
+        if (!res.ok || ct.includes("application/json")) throw new Error(userMsg("recordingDownload"));
         blob = await res.blob();
+        if (blob.size < 1024) throw new Error(userMsg("recordingDownload"));
         blobRef.current = blob;
       }
       const loud = await amplifyBlobToMaxWav(blob);
-      const safeBase =
-        downloadName.replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "") || "recording";
-      const filename = `${safeBase}.wav`;
       const url = URL.createObjectURL(loud);
       const a = document.createElement("a");
       a.href = url;
-      a.download = filename;
+      a.download = `${safeBaseName()}-boosted.wav`;
       a.rel = "noopener";
       document.body.appendChild(a);
       a.click();
@@ -423,11 +431,20 @@ export default function AmplifiedPlayer({
         <button
           type="button"
           className="amp-btn"
-          onClick={() => void downloadRecording()}
-          disabled={!ready || downloading}
-          title="Download recording to your device"
+          onClick={downloadOriginal}
+          disabled={!ready || Boolean(error)}
+          title="Download the original recording file"
         >
-          {downloading ? "Saving…" : "Download"}
+          Download
+        </button>
+        <button
+          type="button"
+          className="amp-btn"
+          onClick={() => void downloadBoosted()}
+          disabled={!ready || downloading || Boolean(error)}
+          title="Download a louder WAV copy (made in your browser)"
+        >
+          {downloading ? "Saving…" : "Boosted WAV"}
         </button>
       </div>
 

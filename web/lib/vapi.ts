@@ -40,6 +40,12 @@ export type VapiCall = {
   archivedAt?: string;
   /** User-renamed label for history / detail */
   displayName?: string;
+  /** Server-computed: index row AND ≥1 KB audio file exist (on disk or on GitHub main) */
+  archiveVerified?: boolean;
+  /** Server-computed: index row exists but its audio is not confirmed yet */
+  archivePending?: boolean;
+  /** Server-computed for live rows: VAPI reports a recording */
+  hasLiveRecording?: boolean;
 };
 
 export function getDurationSeconds(call: VapiCall): number | null {
@@ -97,6 +103,7 @@ export function isDeletedCall(call: VapiCall): boolean {
 /** True when VAPI stored a playable recording (top-level or artifact) */
 export function hasRecording(call: VapiCall): boolean {
   const a = call.artifact;
+  if (call.hasLiveRecording) return true;
   return Boolean(
     call.recordingUrl ||
       a?.recordingUrl ||
@@ -162,28 +169,58 @@ export function isDemoCall(call: VapiCall): boolean {
   );
 }
 
-/** Where playback audio is expected from — archive file vs live VAPI URL */
-export type RecordingSource = "A" | "V";
+/**
+ * Badge for where playback comes from.
+ * A = permanent archive, verified server-side (row + real audio file on GitHub/disk).
+ * P = archive row exists but audio not confirmed yet (plays from VAPI meanwhile).
+ * V = live VAPI only.
+ */
+export type RecordingSource = "A" | "P" | "V";
 
 export function getRecordingSource(call: VapiCall): RecordingSource {
-  const url = String(
-    call.recordingUrl || call.artifact?.recordingUrl || ""
-  ).toLowerCase();
-  if (
-    url.includes("/call-archive/") ||
-    Boolean(call.archivedAt) ||
-    call.source === "vapi-sync" ||
-    call.source === "demo-seed" ||
-    call.source === "github-archive" ||
-    isDemoCall(call)
-  ) {
-    return "A";
-  }
+  if (call.archiveVerified === true) return "A";
+  if (call.archivePending === true) return "P";
   return "V";
 }
 
 export function recordingSourceLabel(src: RecordingSource): string {
-  return src === "A" ? "Archive" : "VAPI";
+  if (src === "A") return "Archive";
+  if (src === "P") return "Archiving";
+  return "VAPI";
+}
+
+/** Whitelist the fields the UI needs — never pass raw VAPI objects to the browser. */
+export function sanitizeLiveCall(call: VapiCall): VapiCall {
+  const messages = Array.isArray(call.artifact?.messages)
+    ? call.artifact!.messages!.slice(0, 500).map((m) => ({
+        role: m.role,
+        message: typeof m.message === "string" ? m.message : undefined,
+        content: typeof m.content === "string" ? m.content : undefined,
+        time: m.time,
+      }))
+    : undefined;
+  return {
+    id: call.id,
+    type: call.type,
+    status: call.status,
+    endedReason: call.endedReason,
+    startedAt: call.startedAt,
+    endedAt: call.endedAt,
+    createdAt: call.createdAt,
+    cost: call.cost,
+    customer: call.customer ? { number: call.customer.number, name: call.customer.name } : undefined,
+    assistantId: call.assistantId,
+    transcript: call.transcript,
+    summary: call.summary,
+    analysis: call.analysis
+      ? { summary: call.analysis.summary, successEvaluation: call.analysis.successEvaluation }
+      : undefined,
+    artifact: { transcript: call.artifact?.transcript, messages },
+    hasLiveRecording: hasRecording(call),
+    archiveVerified: false,
+    archivePending: false,
+    source: "vapi-live",
+  };
 }
 
 export function getOutcome(call: VapiCall): string {
@@ -267,7 +304,7 @@ export function parseHiddenCallIds(cookieHeader: string | null): Set<string> {
     const ids = value
       .split(",")
       .map((s) => s.trim())
-      .filter(Boolean);
+      .filter((s) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(s) || /^demo-[a-z0-9-]{1,43}$/.test(s));
     return new Set(ids);
   } catch {
     return new Set();
@@ -283,13 +320,18 @@ export function buildHiddenCallsCookie(
   // Keep cookie reasonably small
   const ids = [...next].slice(-80);
   const value = encodeURIComponent(ids.join(","));
-  return `${HIDDEN_CALLS_COOKIE}=${value}; Path=/; Max-Age=31536000; SameSite=Lax`;
+  const secure = process.env.NODE_ENV === "production" ? "; Secure" : "";
+  return `${HIDDEN_CALLS_COOKIE}=${value}; Path=/; Max-Age=31536000; SameSite=Lax; HttpOnly${secure}`;
 }
 
 export async function vapiFetch(path: string, init?: RequestInit) {
   const apiKey = process.env.VAPI_API_KEY;
   if (!apiKey) {
-    throw new Error("VAPI_API_KEY is missing. Add it to web/.env.local");
+    throw Object.assign(new Error("VAPI is not configured on the server."), { code: "VAPI_NOT_CONFIGURED" });
+  }
+  // Only fixed API paths built by our code (ids are validated + encoded by callers)
+  if (!path.startsWith("/") || path.includes("..") || /[\\\s]/.test(path)) {
+    throw new Error("Invalid VAPI path");
   }
 
   const res = await fetch(`https://api.vapi.ai${path}`, {

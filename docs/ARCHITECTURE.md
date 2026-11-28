@@ -9,7 +9,7 @@ Recruiter-facing map of how the product is structured. Product source of truth: 
 | Home | `web/app/page.tsx` | Call Agent + Outbound dialer shell |
 | Call Agent | `web/components/TalkToAgent.tsx` | Browser mic sessions with EN/UR language lock |
 | Outbound dialer | `web/components/OutboundDialer.tsx` + `web/app/api/outbound/route.ts` | Server-side VAPI phone call start (US +1) |
-| Call History | `web/app/calls/page.tsx` + `CallHistory.tsx` | Hybrid list: live VAPI `(V)` + archive `(A)` |
+| Call History | `web/app/calls/page.tsx` + `CallHistory.tsx` | Hybrid list: `(A)` archived, `(P)` archiving, `(V)` live VAPI, with an on-page legend |
 | Call detail | `web/app/calls/[id]/page.tsx` + `CallDetail.tsx` | Recording player, transcript, rename/delete |
 | Portfolio site | `index.html` + `assets/` | GitHub Pages case study |
 
@@ -42,29 +42,36 @@ Config highlights:
 | `PATCH` / `DELETE` | `/api/calls/[id]` | Rename / delete (GitHub-backed on Vercel) |
 | `GET` | `/api/calls/[id]/recording` | Audio stream / redirect |
 | `POST` | `/api/outbound` | Start outbound US call |
-| `POST` | `/api/webhook` | VAPI end-of-call → archive dispatch |
-| `POST` | `/api/archive/sync` | Manual Pull (optional secret) |
+| `POST` | `/api/webhook` | VAPI end-of-call → archive dispatch (requires `X-Vapi-Secret`) |
+| `POST` | `/api/auth/login` · `/api/auth/logout` | Sign in / sign out |
+| `POST` / `GET` | `/api/archive/sync` | Manual Pull / status (signed-in session) |
 
 ## Permanent archive pipeline
 
 ```
-end-of-call webhook  →  GitHub Action  →  push audio + index.json  →  Vercel redeploy
+end-of-call webhook  →  GitHub Action  →  verified push (audio + index + manifest)  →  Vercel redeploy
          ↑                    ↑
-   /api/webhook         weekly cron + UI Pull button
+   /api/webhook         daily cron + UI Pull button
+   (X-Vapi-Secret)
 ```
 
 - Storage: `web/public/call-archive/index.json` + `audio/`
 - Tombstones: `deleted.json`
-- Vercel FS is read-only → `githubSync.ts` uses GitHub Contents API for rename/delete
+- Vercel FS is read-only → `githubSync.ts` uses the GitHub Data API (one atomic commit) for rename/delete
 
 ## History semantics
 
 | Badge | Meaning |
 |-------|---------|
-| `(A)` | Permanent archive (GitHub → Vercel public files) |
-| `(V)` | Live VAPI row (may expire with provider retention) |
+| `(A)` | Archived: index row **and** a verified (≥1 KB) audio file are both on GitHub main |
+| `(P)` | Archiving: the row exists but the audio file is not on GitHub yet (playback still from VAPI) |
+| `(V)` | Live VAPI only — not archived yet (audio may expire after ~14 days) |
 
 `HISTORY_INCLUDE_VAPI=1` (default) merges live + archive; set `0` for archive-only.
+
+## Login lock
+
+`proxy.ts` plus `requireSession` on every API: signed-out visitors only reach `/login`, the login API, static login assets, and `/api/webhook` (shared secret). Session cookie is HttpOnly, Secure in production, SameSite=Lax, 12 hours. Failed logins lock that IP after 5 tries in 15 minutes (15-minute lock, even with the correct password); 10 requests per minute per IP is a short rate limit; 30 failures across all IPs in 15 minutes locks everyone for 5 minutes. A successful login resets that IP’s count only. Counters are in-memory per instance (a redeploy resets them). The login page and `429` responses show the remaining wait.
 
 ## Deploy topology
 

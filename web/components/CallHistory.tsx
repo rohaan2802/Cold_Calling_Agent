@@ -2,7 +2,9 @@
 
 import Link from "next/link";
 import { startTransition, useEffect, useMemo, useRef, useState } from "react";
+import BadgeLegend from "@/components/BadgeLegend";
 import { useAutoDismiss } from "@/hooks/useAutoDismiss";
+import { badgeTooltip } from "@/lib/recordingBadges";
 import { friendlyUserError, userMsg } from "@/lib/callErrors";
 import {
   formatDuration,
@@ -49,6 +51,13 @@ function sortCalls(calls: VapiCall[]): VapiCall[] {
   });
 }
 
+/** CSV cell: quote, and neutralise spreadsheet formulas (=, +, -, @, tab, CR). */
+function csvCell(value: unknown): string {
+  let v = String(value ?? "");
+  if (/^[=+\-@\t\r]/.test(v)) v = `'${v}`;
+  return `"${v.replace(/"/g, '""')}"`;
+}
+
 export default function CallHistory() {
   const [calls, setCalls] = useState<VapiCall[]>([]);
   const [page, setPage] = useState(1);
@@ -63,7 +72,7 @@ export default function CallHistory() {
   const [typeFilter, setTypeFilter] = useState<TypeFilter>("all");
   const [outcomeFilter, setOutcomeFilter] = useState<OutcomeFilter>("all");
   const callsSigRef = useRef("");
-  const refreshInFlightRef = useRef<Promise<void> | null>(null);
+  const refreshInFlightRef = useRef<Promise<VapiCall[] | null> | null>(null);
 
   useAutoDismiss(error, () => setError(""));
   useAutoDismiss(info, () => setInfo(""));
@@ -135,7 +144,7 @@ export default function CallHistory() {
     }
   }
 
-  async function load(isRefresh = false) {
+  async function load(isRefresh = false): Promise<VapiCall[] | null> {
     // Ctrl+F5-grade data refresh — never blank the list / never full page reload (no blink)
     if (isRefresh && refreshInFlightRef.current) {
       return refreshInFlightRef.current;
@@ -148,7 +157,7 @@ export default function CallHistory() {
       try {
         const bust = Date.now();
         // Parallel: calls list + archive meta (hard bypass browser/CDN like Ctrl+F5)
-        const callsReq = fetch(`/api/calls?hard=1&t=${bust}`, {
+        const callsReq = fetch(`/api/calls?${isRefresh ? "hard=1&" : ""}t=${bust}`, {
           credentials: "same-origin",
           cache: "reload",
           headers: {
@@ -164,7 +173,7 @@ export default function CallHistory() {
         if (!res.ok) {
           setError(friendlyUserError(data.error || userMsg("loadCalls")));
           if (!isRefresh) setCalls([]);
-          return;
+          return null;
         }
         const next = Array.isArray(data) ? data : [];
         const sig = callsSignature(next);
@@ -183,8 +192,10 @@ export default function CallHistory() {
           });
         }
         await metaP;
+        return next as VapiCall[];
       } catch (err) {
         setError(friendlyUserError(err));
+        return null;
       } finally {
         setLoading(false);
         setRefreshing(false);
@@ -243,41 +254,16 @@ export default function CallHistory() {
           "Pull started on GitHub (~1 min). Waiting for archive so badges flip (V) → (A)…"
         );
         await load(true);
-        // Poll every 15s up to ~3 min — GitHub index is enough for (A); no need to wait for Vercel disk
+        // Poll every 15 s (≤ 3 min) with ONE list request per tick. (A) = server-computed
+        // archiveVerified (row + ≥1 KB audio on GitHub) — the client never guesses.
         let flipped = false;
         for (let i = 0; i < 12; i++) {
           await new Promise((r) => setTimeout(r, 15000));
-          await load(true);
-          // Stop early once no live-only (V) rows remain among non-demos
-          // (load refreshes state; check via a fresh fetch)
           try {
-            const check = await fetch(`/api/calls?t=${Date.now()}`, {
-              cache: "no-store",
-              credentials: "same-origin",
-            });
-            const list = (await check.json().catch(() => [])) as Array<{
-              id?: string;
-              demo?: boolean;
-              source?: string;
-              archivedAt?: string;
-              recordingUrl?: string;
-            }>;
-            if (Array.isArray(list)) {
-              const pendingV = list.filter((c) => {
-                if (!c?.id || String(c.id).startsWith("demo-") || c.demo) return false;
-                const url = String(c.recordingUrl || "").toLowerCase();
-                const isA =
-                  Boolean(c.archivedAt) ||
-                  c.source === "vapi-sync" ||
-                  c.source === "github-archive" ||
-                  c.source === "demo-seed" ||
-                  url.includes("/call-archive/");
-                return !isA;
-              });
-              if (pendingV.length === 0) {
-                flipped = true;
-                break;
-              }
+            const list = await load(true);
+            if (Array.isArray(list) && list.every((c) => isDemoCall(c) || c.archiveVerified === true)) {
+              flipped = true;
+              break;
             }
           } catch {
             /* keep polling */
@@ -311,9 +297,11 @@ export default function CallHistory() {
           getOutcome(c),
           c.startedAt || c.createdAt || "",
           getDurationSeconds(c) ?? "",
-          JSON.stringify(c.summary || ""),
+          c.summary || "",
           isDemoCall(c) ? "yes" : "no",
-        ].join(",")
+        ]
+          .map(csvCell)
+          .join(",")
       ),
     ];
     const blob = new Blob([rows.join("\n")], { type: "text/csv;charset=utf-8" });
@@ -341,7 +329,7 @@ export default function CallHistory() {
     setInfo("");
 
     try {
-      const res = await fetch(`/api/calls/${id}`, {
+      const res = await fetch(`/api/calls/${encodeURIComponent(id)}`, {
         method: "DELETE",
         credentials: "same-origin",
       });
@@ -375,14 +363,17 @@ export default function CallHistory() {
           <p className="eyebrow">Permanent recording archive</p>
           <h2>Call history</h2>
           <p className="lede">
-            Newest first. After Pull (~1 min) press Refresh — badges flip <strong>(V)</strong> →{" "}
-            <strong>(A)</strong> as soon as GitHub archive updates (no need to wait for full redeploy).
+            Newest first. After a live call, press <strong>Pull latest recordings</strong> (or wait
+            for the automatic job), then Refresh. Badges flip <strong>(V)</strong> or{" "}
+            <strong>(P)</strong> → <strong>(A)</strong> once the row and audio are both on GitHub
+            (no need to wait for a full redeploy). See the legend below.
           </p>
           {archiveUpdatedAt && (
             <p className="hint">
               Archive last updated {new Date(archiveUpdatedAt).toLocaleString()}
             </p>
           )}
+          <BadgeLegend />
         </div>
         <div className="row">
           <button
@@ -500,11 +491,8 @@ export default function CallHistory() {
                     {who}
                     <span
                       className={`badge source-badge source-${getRecordingSource(call).toLowerCase()}`}
-                      title={
-                        getRecordingSource(call) === "A"
-                          ? "Playing from permanent Archive"
-                          : "Playing from live VAPI (archive after Pull + deploy)"
-                      }
+                      title={badgeTooltip(getRecordingSource(call))}
+                      aria-label={badgeTooltip(getRecordingSource(call))}
                     >
                       ({getRecordingSource(call)})
                     </span>

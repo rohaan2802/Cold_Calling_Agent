@@ -26,7 +26,7 @@ const CAPABILITIES = [
   },
   {
     title: "Auto sync path",
-    body: "End-of-call webhook + hourly GitHub Action pull recordings; manual pull when you want it now.",
+    body: "End-of-call webhook + daily GitHub Action copy recordings into the archive; pull manually when you want it now.",
   },
 ];
 

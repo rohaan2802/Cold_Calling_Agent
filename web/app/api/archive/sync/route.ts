@@ -1,65 +1,60 @@
 import fs from "fs";
-import { NextResponse } from "next/server";
-import { spawn } from "child_process";
 import path from "path";
-import { listArchivedAsVapiCalls, readArchiveIndex } from "@/lib/archive";
+import { spawn } from "child_process";
+import { NextResponse } from "next/server";
+import { buildArchiveView } from "@/lib/archiveView";
+import { jsonError, requireSession, sameOrigin } from "@/lib/apiGuard";
 import { triggerArchiveWorkflow } from "@/lib/githubSync";
+import { parseHiddenCallIds } from "@/lib/vapi";
+
+export const dynamic = "force-dynamic";
+
+/** One Pull per 60 s per instance (the workflow also queues at most one pending run). */
+let lastDispatchAt = 0;
+const DISPATCH_COOLDOWN_MS = 60_000;
 
 export async function POST(req: Request) {
+  const denied = await requireSession(req);
+  if (denied) return denied;
+  if (!sameOrigin(req)) return jsonError("Request blocked.", 403);
   try {
-    const secret = process.env.ARCHIVE_SYNC_SECRET;
-    if (secret) {
-      const header = req.headers.get("x-archive-secret") || "";
-      if (header !== secret) {
-        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-      }
-    }
-
-    // On Vercel: trigger GitHub Action (cannot write public/ on serverless)
     if (process.env.VERCEL) {
+      const now = Date.now();
+      if (now - lastDispatchAt < DISPATCH_COOLDOWN_MS) {
+        return NextResponse.json({
+          ok: true,
+          mode: "github-dispatch",
+          detail: "A Pull is already running. New recordings appear in about a minute.",
+          coalesced: true,
+        });
+      }
       const github = await triggerArchiveWorkflow("manual-sync-button");
       if (!github.ok) {
-        return NextResponse.json(
-          {
-            error:
-              github.detail ||
-              "Could not trigger GitHub archive workflow. Add GITHUB_TOKEN + GITHUB_REPO (and repo secret VAPI_API_KEY).",
-          },
-          { status: 503 }
-        );
+        console.error("[api/archive/sync] dispatch failed", github.detail);
+        return jsonError("Could not start the archive Pull right now. Please try again later.", 503);
       }
+      lastDispatchAt = now;
       return NextResponse.json({
         ok: true,
         mode: "github-dispatch",
-        detail:
-          "Archive workflow triggered. New recordings appear on Vercel after Action push + deploy (~1–3 min).",
-        github,
+        detail: "Pull started. New recordings show (A) once their audio is on GitHub (~1–3 min).",
       });
     }
 
+    // Local dev: run the archive script directly
     const candidates = [
       path.join(process.cwd(), "..", "scripts", "archive-recordings.js"),
       path.join(process.cwd(), "scripts", "archive-recordings.js"),
     ];
     const scriptPath = candidates.find((p) => fs.existsSync(p));
-    if (!scriptPath) {
-      return NextResponse.json(
-        { error: "archive-recordings.js not found" },
-        { status: 500 }
-      );
-    }
-
-    // script lives at <repo>/scripts/archive-recordings.js → repo root is one level up
+    if (!scriptPath) return jsonError("Archive script not found.", 500);
     const repoRoot = path.resolve(path.dirname(scriptPath), "..");
-    const timeoutMs = Number(process.env.ARCHIVE_SYNC_TIMEOUT_MS || 90000);
+    const timeoutMs = Number(process.env.ARCHIVE_SYNC_TIMEOUT_MS || 120000);
     const code: number = await new Promise((resolve) => {
       const child = spawn(process.execPath, [scriptPath], {
         cwd: repoRoot,
         stdio: "inherit",
-        env: {
-          ...process.env,
-          ARCHIVE_MAX_PAGES: process.env.ARCHIVE_MAX_PAGES || "3",
-        },
+        env: { ...process.env, ARCHIVE_MAX_PAGES: process.env.ARCHIVE_MAX_PAGES || "3" },
       });
       const timer = setTimeout(() => {
         try {
@@ -74,55 +69,39 @@ export async function POST(req: Request) {
         resolve(c ?? 1);
       });
     });
+    if (code === 124) return jsonError("Pull timed out. Try again.", 504);
+    // exit 2 = some recordings could not be archived (reported, not fatal)
+    if (code !== 0 && code !== 2) return jsonError("Pull failed. Check the server log.", 500);
 
-    if (code === 124) {
-      return NextResponse.json(
-        {
-          error:
-            "Archive sync timed out. Demos are safe — try again, or run: npm run archive:quick",
-        },
-        { status: 504 }
-      );
-    }
-
-    if (code !== 0) {
-      return NextResponse.json({ error: "Archive sync failed" }, { status: 500 });
-    }
-
-    // Also push via Actions when token is configured
-    let github = { ok: false, detail: "skipped" };
-    try {
-      github = await triggerArchiveWorkflow("local-sync");
-    } catch {
-      /* optional */
-    }
-
-    const index = readArchiveIndex();
+    const view = await buildArchiveView(new Set());
     return NextResponse.json({
       ok: true,
       mode: "local",
-      total: index.calls.length,
-      updatedAt: index.updatedAt,
-      calls: listArchivedAsVapiCalls(),
-      github,
+      total: view.calls.length,
+      verified: view.calls.filter((c) => c.archiveVerified).length,
+      incomplete: code === 2,
+      updatedAt: view.updatedAt,
     });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[api/archive/sync POST]", err instanceof Error ? err.message : err);
+    return jsonError("Pull failed. Please try again.", 500);
   }
 }
 
-export async function GET() {
-  const index = readArchiveIndex();
-  return NextResponse.json({
-    total: index.calls.length,
-    updatedAt: index.updatedAt,
-    calls: index.calls.map((c) => ({
-      id: c.id,
-      type: c.type,
-      createdAt: c.createdAt,
-      recordingFile: c.recordingFile,
-      archivedAt: c.archivedAt,
-    })),
-  });
+/** Archive status for the history header + Pull polling (one cheap request). */
+export async function GET(req: Request) {
+  const denied = await requireSession(req);
+  if (denied) return denied;
+  const view = await buildArchiveView(parseHiddenCallIds(req.headers.get("cookie")));
+  const real = view.calls.filter((c) => !c.demo);
+  return NextResponse.json(
+    {
+      total: view.calls.length,
+      verified: view.calls.filter((c) => c.archiveVerified).length,
+      pending: real.filter((c) => !c.archiveVerified).map((c) => c.id),
+      updatedAt: view.updatedAt,
+      githubCommit: view.remote?.commitSha?.slice(0, 7) || null,
+    },
+    { headers: { "Cache-Control": "private, no-store" } }
+  );
 }

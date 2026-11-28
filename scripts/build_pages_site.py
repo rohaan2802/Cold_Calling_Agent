@@ -113,7 +113,7 @@ Related docs:
 | Hard Refresh | Reloads data without blanking the UI |
 | Recordings + transcripts | Detail page player + text when available |
 | Rename / delete on Vercel | GitHub Contents API via `githubSync.ts` |
-| Permanent archive | Webhook + Pull + weekly cron → GitHub → Vercel |
+| Permanent archive | Webhook + Pull + daily cron → GitHub → Vercel |
 | Portfolio Pages | Light/dark, gallery, 24 figures matching README |
 
 ---
@@ -143,7 +143,7 @@ Related docs:
 | Outbound | `POST /api/outbound` with US phone validation |
 | History | Newest-first, filters, CSV export, Refresh without blink |
 | Detail | Recording player, transcript, rename/delete (GitHub-backed on Vercel) |
-| Archive | Webhook + Pull + weekly cron → GitHub → Vercel `(A)` badges |
+| Archive | Webhook + Pull + daily cron → GitHub → Vercel `(A)` badges |
 | Ops | Env separation (public vs secret), Actions, Vercel root = `web` |
 | Portfolio | README + Pages site + 24 code/output figures |
 
@@ -198,8 +198,9 @@ Full write-up: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 
 | Badge | Meaning |
 |-------|---------|
-| `(A)` | Permanent archive file on GitHub/Vercel |
-| `(V)` | Live VAPI row (provider retention may expire media) |
+| `(A)` | Archived: the index row **and** a verified (≥1 KB) audio file are both on GitHub main |
+| `(P)` | Archiving: the row exists but the audio file is not on GitHub yet |
+| `(V)` | Live VAPI row, not archived yet (provider retention may expire media) |
 
 Default hybrid mode: `HISTORY_INCLUDE_VAPI=1`. Set to `0` for archive-only history.
 
@@ -486,7 +487,7 @@ def index_html() -> str:
 <div class="grid">
 <div class="card"><span class="tag">Product</span><h3>Call Agent</h3><p>Browser mic sessions with English or Urdu lock and natural turn-taking.</p></div>
 <div class="card"><span class="tag">Telephony</span><h3>Outbound dialer</h3><p>Place real +1 calls through a VAPI phone number when credits allow.</p></div>
-<div class="card"><span class="tag">Ops</span><h3>Permanent archive</h3><p>Webhook / Pull / weekly cron → GitHub → Vercel <code>(A)</code> badges.</p></div>
+<div class="card"><span class="tag">Ops</span><h3>Permanent archive</h3><p>Webhook / Pull / daily cron → GitHub → Vercel <code>(A)</code> badges.</p></div>
 <div class="card"><span class="tag">Stack</span><h3>Next.js · VAPI · Groq</h3><p>Deepgram Nova-3 STT, Llama 3.3, Elliot TTS V2.</p></div>
 </div>
 </div></div></section>
@@ -569,8 +570,9 @@ def index_html() -> str:
 <div class="table-wrap reveal"><table>
 <thead><tr><th>Badge</th><th>Meaning</th></tr></thead>
 <tbody>
-<tr><td><code>(A)</code></td><td>Permanent archive on GitHub/Vercel</td></tr>
-<tr><td><code>(V)</code></td><td>Live VAPI row (may expire with provider retention)</td></tr>
+<tr><td><code>(A)</code></td><td>Archived — row and verified audio file are both on GitHub</td></tr>
+<tr><td><code>(P)</code></td><td>Archiving — row listed, audio file not on GitHub yet</td></tr>
+<tr><td><code>(V)</code></td><td>Live VAPI only — not archived yet (audio may expire in ~14 days)</td></tr>
 </tbody>
 </table></div>
 </div></section>
@@ -732,9 +734,20 @@ cd web &amp;&amp; npm install &amp;&amp; npm run dev</code></pre></div>
 
 
 def main() -> None:
+    import sys
+
+    # README.md and index.html are now maintained by hand (login lock, A/P/V badge
+    # legend, env-var tables, lockout, archive workflow). Regenerating would wipe
+    # those sections. Pass --force only after porting that content into this file.
+    if "--force" not in sys.argv:
+        print(
+            "Skipping README.md + index.html (hand-maintained). "
+            "Re-run with --force only after porting login/badge/env/lockout sections into this builder."
+        )
+        return
     (ROOT / "README.md").write_text(readme(), encoding="utf-8")
     (ROOT / "index.html").write_text(index_html(), encoding="utf-8")
-    print("Wrote detailed README.md + index.html")
+    print("Wrote detailed README.md + index.html (--force)")
 
 
 if __name__ == "__main__":

@@ -156,8 +156,25 @@ export default function TalkToAgent() {
   const urduReplyWatchRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const urduNudgeCountRef = useRef(0);
 
-  const publicKey = process.env.NEXT_PUBLIC_VAPI_PUBLIC_KEY || "";
-  const assistantId = process.env.NEXT_PUBLIC_VAPI_ASSISTANT_ID || "";
+  // Keys come from the signed-in config API — never baked into the public JS bundle.
+  const [vapiConfig, setVapiConfig] = useState<{ publicKey: string; assistantId: string } | null>(null);
+  const publicKey = vapiConfig?.publicKey || "";
+  const assistantId = vapiConfig?.assistantId || "";
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/vapi/config", { credentials: "same-origin", cache: "no-store" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { publicKey?: string; assistantId?: string } | null) => {
+        if (!cancelled) setVapiConfig({ publicKey: d?.publicKey || "", assistantId: d?.assistantId || "" });
+      })
+      .catch(() => {
+        if (!cancelled) setVapiConfig({ publicKey: "", assistantId: "" });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const copy = UI[language];
 
   function notifyHistoryRefresh() {
@@ -465,6 +482,7 @@ export default function TalkToAgent() {
   }, [language]);
 
   useEffect(() => {
+    if (!vapiConfig) return; // still loading config
     if (!publicKey) {
       setError(userMsg("configMissing"));
       return;
@@ -692,7 +710,7 @@ export default function TalkToAgent() {
       vapi.stop();
       vapiRef.current = null;
     };
-  }, [publicKey]);
+  }, [publicKey, vapiConfig]);
 
   function applyLanguage(next: Lang) {
     // Mid-call live switch locked — only allow before the call starts

@@ -6,45 +6,49 @@ import {
   markPermanentlyDeleted,
   removeArchivedCall,
   renameArchivedCall,
+  sanitizeDisplayName,
   type ArchivedCall,
 } from "@/lib/archive";
-import { pushCallDeleteToGitHub, pushCallRenameToGitHub } from "@/lib/githubSync";
+import { findVerifiedArchivedCall } from "@/lib/archiveView";
+import { jsonError, requireSession, sameOrigin } from "@/lib/apiGuard";
+import { getRemoteArchive, pushCallDeleteToGitHub, pushCallRenameToGitHub } from "@/lib/githubSync";
 import { includeLiveVapi } from "@/lib/historyMode";
-import {
-  buildHiddenCallsCookie,
-  isDeletedCall,
-  parseHiddenCallIds,
-  vapiFetch,
-} from "@/lib/vapi";
+import { encodeCallId, isUuid, isValidCallId } from "@/lib/ids";
+import { rateLimit } from "@/lib/rateLimit";
+import { buildHiddenCallsCookie, isDeletedCall, parseHiddenCallIds, sanitizeLiveCall, vapiFetch } from "@/lib/vapi";
+
+export const dynamic = "force-dynamic";
 
 type Params = { params: Promise<{ id: string }> };
 
 function isReadOnlyFsError(err: unknown): boolean {
   const msg = err instanceof Error ? err.message : String(err || "");
-  const code =
-    err && typeof err === "object" && "code" in err
-      ? String((err as { code?: string }).code || "")
-      : "";
-  return (
-    code === "EROFS" ||
-    /EROFS|read-only file system|EACCES|ENOENT/i.test(msg)
-  );
+  const code = err && typeof err === "object" && "code" in err ? String((err as { code?: string }).code || "") : "";
+  return code === "EROFS" || code === "EACCES" || /EROFS|read-only file system|EACCES/i.test(msg);
+}
+
+async function guardWrite(req: Request): Promise<NextResponse | null> {
+  const denied = await requireSession(req);
+  if (denied) return denied;
+  if (!sameOrigin(req)) return jsonError("Request blocked.", 403);
+  if (!rateLimit("calls-write", 30, 60_000)) return jsonError("Too many changes at once. Wait a minute.", 429);
+  return null;
 }
 
 export async function PATCH(req: Request, { params }: Params) {
+  const denied = await guardWrite(req);
+  if (denied) return denied;
   try {
     const { id } = await params;
-    if (isPermanentlyDeleted(id)) {
-      return NextResponse.json({ error: "This call was deleted." }, { status: 404 });
+    if (!isValidCallId(id)) return jsonError("Invalid call id.", 400);
+    if (isPermanentlyDeleted(id) || (await getRemoteArchive())?.deleted.has(id)) {
+      return jsonError("This call was deleted.", 404);
     }
+    if (Number(req.headers.get("content-length") || 0) > 2048) return jsonError("Name is too long.", 413);
+    const body = (await req.json().catch(() => ({}))) as { displayName?: unknown };
+    const displayName = sanitizeDisplayName(body.displayName);
+    if (!displayName) return jsonError("Enter a name for this recording.", 400);
 
-    const body = (await req.json().catch(() => ({}))) as { displayName?: string };
-    const displayName = String(body.displayName || "").trim();
-    if (!displayName) {
-      return NextResponse.json({ error: "displayName is required" }, { status: 400 });
-    }
-
-    // Local/dev: write archive on disk when possible
     let updated: ArchivedCall | null = null;
     let localFsBlocked = Boolean(process.env.VERCEL);
     if (!localFsBlocked) {
@@ -56,147 +60,105 @@ export async function PATCH(req: Request, { params }: Params) {
       }
     }
 
-    // Vercel (or read-only FS): rename on GitHub main so history stays permanent
     if (!updated || localFsBlocked) {
       const github = await pushCallRenameToGitHub(id, displayName);
       if (!github.ok || !github.row) {
-        return NextResponse.json(
-          {
-            error:
-              github.detail ||
-              "Could not rename on GitHub. Set GITHUB_TOKEN + GITHUB_REPO, or Pull archive first.",
-          },
-          { status: github.detail?.includes("not in permanent") ? 404 : 500 }
+        const notArchived = github.detail.includes("not in the permanent archive");
+        return jsonError(
+          notArchived
+            ? "This call is not in the permanent archive yet. Pull recordings first, then rename."
+            : "Could not save the new name right now. Please try again.",
+          notArchived ? 404 : 502
         );
       }
       return NextResponse.json({
         ok: true,
         renamedOnGitHub: true,
         call: archivedToVapiCall(github.row as ArchivedCall),
-        note: "Name saved to GitHub archive. Refresh Call History after deploy (~1 min).",
+        note: "Name saved. It shows everywhere after the next deploy (~1 min).",
       });
     }
 
-    // Also mirror local rename to GitHub when tokens exist (keeps Vercel in sync)
     void pushCallRenameToGitHub(id, displayName).catch(() => undefined);
-
-    return NextResponse.json({
-      ok: true,
-      call: archivedToVapiCall(updated),
-    });
+    return NextResponse.json({ ok: true, call: archivedToVapiCall(updated) });
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown error";
-    return NextResponse.json(
-      {
-        error: isReadOnlyFsError(err)
-          ? "Rename needs GitHub sync on live site. Set GITHUB_TOKEN + GITHUB_REPO on Vercel."
-          : message,
-      },
-      { status: 500 }
-    );
+    console.error("[api/calls/:id PATCH]", err instanceof Error ? err.message : err);
+    return jsonError("Could not rename this recording. Please try again.", 500);
   }
 }
 
 export async function GET(req: Request, { params }: Params) {
+  const denied = await requireSession(req);
+  if (denied) return denied;
   try {
     const { id } = await params;
+    if (!isValidCallId(id)) return jsonError("Call not found.", 404);
     const hidden = parseHiddenCallIds(req.headers.get("cookie"));
-    if (hidden.has(id) || isPermanentlyDeleted(id)) {
-      return NextResponse.json(
-        { error: "This call was deleted." },
-        { status: 404 }
-      );
-    }
+    if (hidden.has(id) || isPermanentlyDeleted(id)) return jsonError("This call was deleted.", 404);
 
-    const archived = findArchivedCall(id);
-    if (archived) {
-      return NextResponse.json(archivedToVapiCall(archived));
-    }
+    const archived = await findVerifiedArchivedCall(id);
+    if (archived) return NextResponse.json(archived.call, { headers: { "Cache-Control": "private, no-store" } });
 
-    // Hybrid: archive already returned above; otherwise live VAPI (unless archive-only)
-    if (includeLiveVapi()) {
-      const res = await vapiFetch(`/call/${id}`);
-      const data = await res.json();
-      if (!res.ok) {
-        return NextResponse.json(
-          { error: data?.message || "Call not found" },
-          { status: res.status }
-        );
-      }
+    if (includeLiveVapi() && isUuid(id)) {
+      const res = await vapiFetch(`/call/${encodeCallId(id)}`);
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) return jsonError("Call not found.", res.status === 404 || res.status === 400 ? 404 : 502);
       if (isDeletedCall(data)) {
-        return NextResponse.json(
-          { error: "This call was deleted. Recording and transcript are no longer available." },
-          { status: 404 }
-        );
+        return jsonError("This call was deleted. Recording and transcript are no longer available.", 404);
       }
-      return NextResponse.json(data);
+      return NextResponse.json(sanitizeLiveCall(data), { headers: { "Cache-Control": "private, no-store" } });
     }
-
-    return NextResponse.json({ error: "Call not found" }, { status: 404 });
+    return jsonError("Call not found.", 404);
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[api/calls/:id GET]", err instanceof Error ? err.message : err);
+    return jsonError("Could not load this call right now. Please try again.", 500);
   }
 }
 
 /**
- * Permanent delete for demo:
- * - tombstone in call-archive/deleted.json (survives refresh)
- * - remove from archive index + audio file
- * - hide cookie (covers Vercel read-only FS until you push)
- * - best-effort VAPI delete (may fail; UI still treats as gone)
+ * Permanent delete: tombstone + archive row + audio (one GitHub commit), hide cookie,
+ * best-effort VAPI delete (UUID ids only, encoded — never arbitrary VAPI paths).
  */
 export async function DELETE(req: Request, { params }: Params) {
+  const denied = await guardWrite(req);
+  if (denied) return denied;
   try {
     const { id } = await params;
+    if (!isValidCallId(id)) return jsonError("Invalid call id.", 400);
     const hidden = parseHiddenCallIds(req.headers.get("cookie"));
     const cookie = buildHiddenCallsCookie(hidden, id);
-
     const hadArchive = Boolean(findArchivedCall(id));
-    let deletedOnVapi = false;
-    let lastError = "";
 
-    // Always tombstone first so refresh cannot bring it back from VAPI/archive
     try {
       markPermanentlyDeleted(id);
     } catch {
-      /* Vercel FS may be read-only — cookie still hides */
+      /* Vercel FS is read-only — GitHub commit + cookie cover it */
     }
-
     try {
       removeArchivedCall(id);
     } catch {
       /* ignore */
     }
 
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const res = await vapiFetch(`/call/${id}`, { method: "DELETE" });
-        if (res.ok || res.status === 404) {
-          deletedOnVapi = true;
-          break;
-        }
+    let deletedOnVapi = false;
+    if (isUuid(id)) {
+      for (let attempt = 0; attempt < 3 && !deletedOnVapi; attempt++) {
         try {
-          const data = await res.json();
-          lastError = String(data?.message || data?.error || `HTTP ${res.status}`);
+          const res = await vapiFetch(`/call/${encodeCallId(id)}`, { method: "DELETE" });
+          if (res.ok || res.status === 404) deletedOnVapi = true;
         } catch {
-          lastError = `HTTP ${res.status}`;
+          /* retry */
         }
-      } catch (e) {
-        lastError = e instanceof Error ? e.message : "VAPI delete failed";
       }
     }
 
-    // Push tombstone + remove audio from GitHub so Vercel stops showing it after redeploy
     let github = { ok: false, detail: "not attempted" };
     try {
       github = await pushCallDeleteToGitHub(id);
     } catch (e) {
-      github = {
-        ok: false,
-        detail: e instanceof Error ? e.message : "GitHub delete failed",
-      };
+      github = { ok: false, detail: e instanceof Error ? e.message : "GitHub delete failed" };
     }
+    if (!github.ok) console.error("[api/calls/:id DELETE] github", github.detail);
 
     return NextResponse.json(
       {
@@ -206,16 +168,12 @@ export async function DELETE(req: Request, { params }: Params) {
         deletedFromArchive: hadArchive,
         deletedOnGitHub: github.ok,
         permanent: true,
-        note: github.ok
-          ? undefined
-          : github.detail ||
-            lastError ||
-            "Hidden in UI. Set GITHUB_TOKEN + GITHUB_REPO so Vercel stays in sync.",
+        note: github.ok ? undefined : "Hidden on this browser. The permanent archive could not be updated right now.",
       },
       { headers: { "Set-Cookie": cookie } }
     );
   } catch (err) {
-    const message = err instanceof Error ? err.message : "Unknown error";
-    return NextResponse.json({ error: message }, { status: 500 });
+    console.error("[api/calls/:id DELETE]", err instanceof Error ? err.message : err);
+    return jsonError("Could not delete this call. Please try again.", 500);
   }
 }

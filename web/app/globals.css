@@ -1734,3 +1734,133 @@ main {
     transform: none;
   }
 }
+
+/* ---- Login lock ---- */
+.login-main {
+  display: flex;
+  justify-content: center;
+  padding: 3rem 1rem;
+}
+.login-panel {
+  width: 100%;
+  max-width: 40rem;
+}
+.login-form {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+.login-form input {
+  font: inherit;
+  padding: 0.65rem 0.75rem;
+  border-radius: 0.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: rgba(0, 0, 0, 0.25);
+  color: inherit;
+}
+.login-btn {
+  margin-top: 0.75rem;
+  justify-self: start;
+}
+.logout-btn {
+  cursor: pointer;
+}
+.badge.source-p {
+  background: rgba(255, 196, 90, 0.16);
+  color: #ffd58a;
+}
+
+
+/* Recording source legend (A / P / V) — history + call detail */
+.badge-legend {
+  margin: 1rem 0 0;
+  padding: 0.95rem 1.05rem 1.05rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel-2);
+}
+.badge-legend h3 {
+  margin: 0 0 0.4rem;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.badge-legend-intro {
+  margin: 0 0 0.85rem;
+  color: var(--muted);
+  font-size: 0.92rem;
+  max-width: 62rem;
+}
+.badge-legend-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 0.75rem;
+}
+.badge-legend-item {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.7rem 0.85rem;
+  align-items: start;
+}
+.badge-legend-item .source-badge {
+  margin-top: 0.15rem;
+}
+.badge-legend-item p {
+  margin: 0.2rem 0 0;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+.badge-legend-why {
+  color: var(--muted) !important;
+}
+.badge-legend-why span {
+  font-weight: 700;
+  color: var(--ink);
+}
+@media (min-width: 900px) {
+  .badge-legend:not(.is-compact) .badge-legend-list {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .badge-legend:not(.is-compact) .badge-legend-item {
+    grid-template-columns: 1fr;
+    padding: 0.65rem 0.7rem;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--panel);
+  }
+}
+
+.lockout-note {
+  margin: 1.25rem 0 0;
+  padding: 0.95rem 1.05rem 1.05rem;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--panel-2);
+}
+.lockout-note h2 {
+  margin: 0 0 0.5rem;
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  font-weight: 700;
+  letter-spacing: 0;
+}
+.lockout-note ul {
+  margin: 0;
+  padding-left: 1.15rem;
+}
+.lockout-note li {
+  margin: 0.35rem 0;
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+.lockout-note p {
+  margin: 0.7rem 0 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+.lockout-note code {
+  font-size: 0.85em;
+}

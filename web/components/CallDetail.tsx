@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import AmplifiedPlayer from "@/components/AmplifiedPlayer";
+import BadgeLegend from "@/components/BadgeLegend";
 import { useAutoDismiss } from "@/hooks/useAutoDismiss";
+import { badgeTooltip } from "@/lib/recordingBadges";
 import { friendlyUserError, userMsg } from "@/lib/callErrors";
 import {
   formatDuration,
@@ -37,7 +39,7 @@ export default function CallDetail({ id }: { id: string }) {
     async function load() {
       try {
         const [oneRes, listRes] = await Promise.all([
-          fetch(`/api/calls/${id}`, { credentials: "same-origin" }),
+          fetch(`/api/calls/${encodeURIComponent(id)}`, { credentials: "same-origin" }),
           fetch("/api/calls", { credentials: "same-origin" }),
         ]);
         const data = await oneRes.json().catch(() => ({}));
@@ -80,7 +82,7 @@ export default function CallDetail({ id }: { id: string }) {
     setError("");
     setInfo("");
     try {
-      const res = await fetch(`/api/calls/${id}`, {
+      const res = await fetch(`/api/calls/${encodeURIComponent(id)}`, {
         method: "PATCH",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
@@ -124,7 +126,7 @@ export default function CallDetail({ id }: { id: string }) {
     setDeleting(true);
     setError("");
     try {
-      const res = await fetch(`/api/calls/${id}`, {
+      const res = await fetch(`/api/calls/${encodeURIComponent(id)}`, {
         method: "DELETE",
         credentials: "same-origin",
       });
@@ -183,7 +185,14 @@ export default function CallDetail({ id }: { id: string }) {
         <p className="lede">
           {call.startedAt ? new Date(call.startedAt).toLocaleString() : "—"} ·{" "}
           {formatDuration(getDurationSeconds(call))} · {getOutcome(call)}
-          {isDemoCall(call) ? " · Sample" : ""} · ({getRecordingSource(call)})
+          {isDemoCall(call) ? " · Sample" : ""} ·{" "}
+          <span
+            className={`badge source-badge source-${getRecordingSource(call).toLowerCase()}`}
+            title={badgeTooltip(getRecordingSource(call))}
+            aria-label={badgeTooltip(getRecordingSource(call))}
+          >
+            ({getRecordingSource(call)})
+          </span>
         </p>
       </div>
 
@@ -212,14 +221,13 @@ export default function CallDetail({ id }: { id: string }) {
         <div>
           <h3>Recording</h3>
           <AmplifiedPlayer
-            src={`/api/calls/${id}/recording`}
+            src={`/api/calls/${encodeURIComponent(id)}/recording`}
             boost={5}
             downloadName={`vantora-call-${id.slice(0, 8)}`}
           />
+          <BadgeLegend compact />
           <p className="hint">
-            ({getRecordingSource(call)}) = {recordingSourceLabel(getRecordingSource(call))}.{" "}
-            <strong>A</strong> = permanent Archive file; <strong>V</strong> = live VAPI (Pull +
-            deploy to archive). After a live call, wait briefly then refresh if audio is not ready.
+            After a live call, wait a moment then refresh if audio is not ready yet.
           </p>
         </div>
 
@@ -245,7 +253,13 @@ export default function CallDetail({ id }: { id: string }) {
             <div className="meta-inline">
               <dt>Storage</dt>
               <dd>
-                ({getRecordingSource(call)})
+                <span
+                  className={`badge source-badge source-${getRecordingSource(call).toLowerCase()}`}
+                  title={badgeTooltip(getRecordingSource(call))}
+                  aria-label={badgeTooltip(getRecordingSource(call))}
+                >
+                  ({getRecordingSource(call)}) {recordingSourceLabel(getRecordingSource(call))}
+                </span>
                 {isDemoCall(call) ? " · demo sample" : ""}
               </dd>
             </div>

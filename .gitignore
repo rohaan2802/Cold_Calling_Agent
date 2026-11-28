@@ -41,3 +41,9 @@ tsbuildinfo
 .vercel
 .env*
 !.env.example
+
+# Never commit login credentials / generated secrets
+*CREDENTIALS*
+*credentials*.txt
+*.pem
+*.key
