@@ -1,6 +1,27 @@
 {
-  "updatedAt": "2026-11-22T23:15:32.535Z",
+  "updatedAt": "2026-11-28T17:16:57.651Z",
   "calls": [
+    {
+      "id": "01a22328-23dc-7005-813a-8abc6913b713",
+      "type": "inboundPhoneCall",
+      "status": "ended",
+      "endedReason": "customer-ended-call",
+      "startedAt": "2026-11-28T17:16:03.114Z",
+      "endedAt": "2026-11-28T17:16:12.132Z",
+      "createdAt": "2026-11-28T17:16:02.908Z",
+      "cost": 0.01,
+      "customer": {
+        "number": "+18287449252",
+        "sipUri": "sip:+18287449252@44.229.228.186:5060"
+      },
+      "phoneNumberId": "9180612c-1803-4255-b785-61baeea6e0a1",
+      "assistantId": "29ef7ba6-0642-442f-bb6e-8798734fd7a6",
+      "transcript": "Alex: Hey, Alex from Ventura. We help teams stop drowning in follow ups. Got a quick 30 seconds?\n",
+      "summary": "",
+      "recordingFile": "audio/01a22328-23dc-7005-813a-8abc6913b713.mp3",
+      "archivedAt": "2026-11-28T17:16:39.620Z",
+      "source": "vapi-sync"
+    },
     {
       "id": "01a20567-f257-7229-bcba-86cfb140764d",
       "type": "webCall",
