@@ -1,17 +1,18 @@
 /** @type {import('next').NextConfig} */
 const isDev = process.env.NODE_ENV !== "production";
 
-// Voice SDK (VAPI → Daily) loads its call engine from *.daily.co and talks over https/wss.
+// Voice SDK (VAPI → Daily) loads its call engine from *.daily.co (fallback hosts: dailywebrtc.com/.net)
+// via a plain <script> tag (TalkToAgent passes avoidEval:true — NO 'unsafe-eval' needed) and talks over https/wss.
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://*.daily.co https://*.vapi.ai${isDev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline' 'wasm-unsafe-eval' https://*.daily.co https://*.dailywebrtc.com https://*.dailywebrtc.net https://*.vapi.ai${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
   "font-src 'self' data: https://fonts.gstatic.com",
   "img-src 'self' data: blob: https:",
   "media-src 'self' blob: https:",
   "connect-src 'self' https: wss:",
   "worker-src 'self' blob:",
-  "frame-src https://*.daily.co",
+  "frame-src https://*.daily.co https://*.dailywebrtc.com https://*.dailywebrtc.net",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",

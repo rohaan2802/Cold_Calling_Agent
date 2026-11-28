@@ -488,7 +488,10 @@ export default function TalkToAgent() {
       return;
     }
 
-    const vapi = new Vapi(publicKey);
+    // avoidEval: Daily's default loader fetches the call bundle and runs it with Function(),
+    // which our CSP (no 'unsafe-eval') blocks → "Failed to load call object bundle".
+    // With avoidEval it injects a plain <script src="https://c.daily.co/…"> that script-src allows.
+    const vapi = new Vapi(publicKey, undefined, { avoidEval: true });
     vapiRef.current = vapi;
     maxVapiVolume(vapi);
 
