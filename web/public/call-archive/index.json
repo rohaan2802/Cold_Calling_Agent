@@ -1,6 +1,22 @@
 {
-  "updatedAt": "2026-11-28T17:16:57.651Z",
+  "updatedAt": "2026-11-28T22:13:36.203Z",
   "calls": [
+    {
+      "id": "01a22435-77c8-7004-bbf5-f2d7334c1d6a",
+      "type": "webCall",
+      "status": "ended",
+      "endedReason": "assistant-ended-call-after-message-spoken",
+      "startedAt": "2026-11-28T22:10:13.880Z",
+      "endedAt": "2026-11-28T22:11:19.717Z",
+      "createdAt": "2026-11-28T22:10:13.576Z",
+      "cost": 0.0791,
+      "assistantId": "29ef7ba6-0642-442f-bb6e-8798734fd7a6",
+      "transcript": "Alex: Hey, Alex from Ventura. We help teams stop drowning in follow ups. Got a quick 30 seconds?\nProspect: Yeah. Sure.\nAlex: Got it. Thanks. What's the biggest hassle you run into with\nAlex: follow ups or reminders these days? If it's eating up time, we usually save folks\nProspect: Okay.\nAlex: 5 to 10 hours a week. Would a quick 15 minute demo this week work?\nProspect: Yeah. You can schedule it tomorrow.\nAlex: Great. How does 10AM, 10:30AM tomorrow If that works, just drop\nProspect: I think you can schedule it between 7 to 8PM.\nAlex: Sure thing. How about 07:30PM tomorrow? If that works,\nProspect: Yeah. Sure.\nAlex: perfect. 07:30PM tomorrow it is. Could you share the best email to send the calendar invite?\nProspect: No need. Thank so much, ma'am. Bye bye.\n",
+      "summary": "",
+      "recordingFile": "audio/01a22435-77c8-7004-bbf5-f2d7334c1d6a.mp3",
+      "archivedAt": "2026-11-28T22:12:42.476Z",
+      "source": "vapi-sync"
+    },
     {
       "id": "01a22328-23dc-7005-813a-8abc6913b713",
       "type": "inboundPhoneCall",
