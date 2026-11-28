@@ -1,14 +1,14 @@
 import fs from "fs";
 import { NextResponse } from "next/server";
-import { archiveAudioPublicUrl } from "@/lib/archive";
+import { archiveAudioPublicUrl, contentTypeForFile } from "@/lib/archive";
 import { findArchiveAudioFile, type LocalAudio } from "@/lib/archive";
-import { findVerifiedArchivedCall } from "@/lib/archiveView";
+import { findVerifiedArchivedCall, isTombstoned } from "@/lib/archiveView";
 import { jsonError, requireSession } from "@/lib/apiGuard";
-import { fetchArchiveAudioFromGitHub, getRemoteArchive } from "@/lib/githubSync";
+import { fetchArchiveAudioFromGitHub } from "@/lib/githubSync";
 import { includeLiveVapi } from "@/lib/historyMode";
 import { parseRange } from "@/lib/httpRange";
 import { encodeCallId, isUuid, isValidCallId } from "@/lib/ids";
-import { isDeletedCall, vapiFetch } from "@/lib/vapi";
+import { isDeletedCall, parseHiddenCallIds, vapiFetch } from "@/lib/vapi";
 
 export const dynamic = "force-dynamic";
 
@@ -88,8 +88,10 @@ export async function GET(req: Request, { params }: Params) {
     const range = req.headers.get("range");
     const wantDownload = new URL(req.url).searchParams.get("download") === "1";
 
-    const remote = await getRemoteArchive();
-    if (remote?.deleted.has(id)) return jsonError("This recording was deleted.", 404);
+    // Tombstoned (cookie + deployed + GitHub deleted.json): no local file, no GitHub file, no VAPI
+    if (await isTombstoned(id, parseHiddenCallIds(req.headers.get("cookie")))) {
+      return jsonError("This recording was deleted.", 404);
+    }
 
     // 1) Deployed / local archive file (verified ≥1 KB on disk)
     const local = findArchiveAudioFile(id);
@@ -108,7 +110,7 @@ export async function GET(req: Request, { params }: Params) {
       const gh = await fetchArchiveAudioFromGitHub(archived.row.recordingFile, range);
       if (gh) {
         const ext = archived.row.recordingFile.split(".").pop() || "mp3";
-        return passThrough(gh, ext === "wav" ? "audio/wav" : "audio/mpeg", {
+        return passThrough(gh, contentTypeForFile(archived.row.recordingFile), {
           "x-recording-source": "github",
           ...(wantDownload ? { "content-disposition": `attachment; filename="${downloadName(id, ext)}"` } : {}),
         });

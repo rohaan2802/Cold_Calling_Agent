@@ -3,6 +3,7 @@ import { mergeCallsPreferArchive } from "@/lib/archive";
 import { buildArchiveView } from "@/lib/archiveView";
 import { requireSession } from "@/lib/apiGuard";
 import { includeLiveVapi } from "@/lib/historyMode";
+import { readLiveCache, startLiveFetch } from "@/lib/liveCache";
 import { parseHiddenCallIds, sanitizeLiveCall, shouldListInHistory, vapiFetch, type VapiCall } from "@/lib/vapi";
 
 export const dynamic = "force-dynamic";
@@ -12,9 +13,6 @@ const MAX_PAGES = 8;
 const MAX_LISTED = 100;
 const LIVE_TTL_MS = 30_000;
 const HARD_MIN_GAP_MS = 10_000;
-
-let liveCache: { at: number; calls: VapiCall[] } | null = null;
-let liveInflight: Promise<VapiCall[]> | null = null;
 
 async function fetchRecordedCalls(): Promise<VapiCall[]> {
   const listed: VapiCall[] = [];
@@ -42,19 +40,9 @@ async function fetchRecordedCalls(): Promise<VapiCall[]> {
 
 /** VAPI list cached 30 s per instance; ?hard=1 refreshes at most every 10 s. */
 async function liveCalls(hard: boolean): Promise<VapiCall[]> {
-  const now = Date.now();
-  const fresh = liveCache && now - liveCache.at < (hard ? HARD_MIN_GAP_MS : LIVE_TTL_MS);
-  if (fresh) return liveCache!.calls;
-  if (liveInflight) return liveInflight;
-  liveInflight = fetchRecordedCalls()
-    .then((calls) => {
-      liveCache = { at: Date.now(), calls };
-      return calls;
-    })
-    .finally(() => {
-      liveInflight = null;
-    });
-  return liveInflight;
+  const fresh = readLiveCache(hard ? HARD_MIN_GAP_MS : LIVE_TTL_MS);
+  if (fresh) return fresh;
+  return startLiveFetch(fetchRecordedCalls);
 }
 
 export async function GET(req: Request) {

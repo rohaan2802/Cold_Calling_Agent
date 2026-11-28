@@ -1,6 +1,7 @@
 import {
   archivedToVapiCall,
   findArchivedCall,
+  isPermanentlyDeleted,
   localAudioForRow,
   readArchiveIndex,
   readDeletedIds,
@@ -8,6 +9,18 @@ import {
 } from "@/lib/archive";
 import { getRemoteArchive, remoteHasAudio, type RemoteArchive } from "@/lib/githubSync";
 import type { VapiCall } from "@/lib/vapi";
+
+/**
+ * ONE tombstone rule for every route: hide cookie (this browser) + deployed deleted.json
+ * + GitHub main deleted.json (cached ≤ GITHUB_ARCHIVE_CACHE_MS, 10 s by default).
+ * A tombstoned id must never be listed, played, or fetched from VAPI.
+ */
+export async function isTombstoned(id: string, hidden?: Set<string>): Promise<boolean> {
+  if (hidden?.has(id)) return true;
+  if (isPermanentlyDeleted(id)) return true;
+  const remote = await getRemoteArchive();
+  return Boolean(remote?.deleted.has(id));
+}
 
 export type ArchiveView = {
   calls: VapiCall[];

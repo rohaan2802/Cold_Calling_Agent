@@ -1,6 +1,7 @@
 /**
  * GitHub archive access (server only).
- * - Reads are cached (commit sha ETag → 304s are free; tree/blobs only refetched on change).
+ * - Reads are cached ~10 s (commit sha ETag → 304s are free; tree/blobs only refetched on change),
+ *   so a delete made on one server instance is seen by the others within seconds.
  * - Writes (rename/delete) are ONE atomic commit via the Git Data API, retried on races.
  * Needs GITHUB_TOKEN (contents: read/write) + GITHUB_REPO=owner/name.
  */
@@ -72,7 +73,7 @@ export type RemoteArchive = {
   fetchedAt: number;
 };
 
-const TTL_MS = Number(process.env.GITHUB_ARCHIVE_CACHE_MS || 60_000);
+const TTL_MS = Math.max(2_000, Number(process.env.GITHUB_ARCHIVE_CACHE_MS || 10_000) || 10_000);
 let cache: RemoteArchive | null = null;
 let commitEtag = "";
 let indexBlobSha = "";
@@ -160,7 +161,7 @@ async function refreshRemote(): Promise<RemoteArchive | null> {
   return cache;
 }
 
-/** Cached snapshot of GitHub main's archive (≤ 1 GitHub request/min in steady state). */
+/** Cached snapshot of GitHub main's archive (≤ 1 cheap conditional request per TTL per instance). */
 export async function getRemoteArchive(force = false): Promise<RemoteArchive | null> {
   if (!githubSyncConfigured()) return null;
   if (!force && cache && Date.now() - cache.fetchedAt < TTL_MS) return cache;
@@ -335,7 +336,7 @@ export async function pushCallRenameToGitHub(
   return { ...result, row: result.ok ? row : undefined };
 }
 
-/** Permanently delete a call on GitHub: tombstone + index row + audio, in ONE commit. */
+/** Permanently delete a call on GitHub: tombstone + index row + audio + manifest entry, in ONE commit. */
 export async function pushCallDeleteToGitHub(callId: string): Promise<{ ok: boolean; detail: string }> {
   if (!isValidCallId(callId)) return { ok: false, detail: "Invalid call id." };
   return atomicCommit(`chore: permanently delete call ${callId} from archive`, async (read, exists) => {
@@ -347,12 +348,14 @@ export async function pushCallDeleteToGitHub(callId: string): Promise<{ ok: bool
     } catch {
       ids = [];
     }
-    if (!ids.includes(callId)) ids.push(callId);
-    // Tombstones are never trimmed — deleted calls must never come back
-    changes.push({
-      path: `${ARCHIVE_DIR}/deleted.json`,
-      content: JSON.stringify({ updatedAt: new Date().toISOString(), ids }, null, 2) + "\n",
-    });
+    if (!ids.includes(callId)) {
+      ids.push(callId);
+      // Tombstones are never trimmed — deleted calls must never come back
+      changes.push({
+        path: `${ARCHIVE_DIR}/deleted.json`,
+        content: JSON.stringify({ updatedAt: new Date().toISOString(), ids }, null, 2) + "\n",
+      });
+    }
     const index = parseIndex(await read(`${ARCHIVE_DIR}/index.json`));
     if (index && index.calls.some((c) => c?.id === callId)) {
       changes.push({
@@ -368,6 +371,24 @@ export async function pushCallDeleteToGitHub(callId: string): Promise<{ ok: bool
     for (const ext of ["mp3", "wav", "ogg", "webm"]) {
       const p = `${ARCHIVE_DIR}/audio/${callId}.${ext}`;
       if (exists(p)) changes.push({ path: p, delete: true });
+    }
+    // Keep manifest.json consistent with the audio folder (same commit)
+    try {
+      const manifest = JSON.parse((await read(`${ARCHIVE_DIR}/manifest.json`)) || "null") as {
+        updatedAt?: string;
+        files?: { file?: string }[];
+      } | null;
+      if (manifest && Array.isArray(manifest.files)) {
+        const files = manifest.files.filter((f) => !(typeof f?.file === "string" && f.file.startsWith(`audio/${callId}.`)));
+        if (files.length !== manifest.files.length) {
+          changes.push({
+            path: `${ARCHIVE_DIR}/manifest.json`,
+            content: JSON.stringify({ ...manifest, updatedAt: new Date().toISOString(), files }, null, 2) + "\n",
+          });
+        }
+      }
+    } catch {
+      /* unreadable manifest — the next archive run rewrites it */
     }
     return changes;
   });

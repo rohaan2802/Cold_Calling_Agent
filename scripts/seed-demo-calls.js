@@ -1,6 +1,7 @@
 /**
  * Seed 15+ permanent dual-voice demo recordings (0 VAPI credits).
  * Alex = male voice, Prospect = female voice (Windows SAPI).
+ * Audio is transcoded to mono MP3 with ffmpeg (must be on PATH) — no .wav is stored in the archive.
  *
  * These stay in web/public/call-archive forever unless YOU delete them in the UI.
  * VAPI sync never removes or overwrites them.
@@ -10,6 +11,7 @@
  */
 
 const fs = require("fs");
+const os = require("os");
 const path = require("path");
 const { spawnSync } = require("child_process");
 
@@ -322,6 +324,21 @@ function speakDialogToWav(lines, outWav, voiceMap) {
   }
 }
 
+/** WAV → mono MP3 (64 kbps). Throws if ffmpeg is missing or the output is a stub. */
+function wavToMp3(inWav, outMp3) {
+  const tmpOut = outMp3 + ".tmp.mp3";
+  const r = spawnSync(
+    "ffmpeg",
+    ["-y", "-loglevel", "error", "-i", inWav, "-vn", "-ac", "1", "-ar", "24000", "-codec:a", "libmp3lame", "-b:a", "64k", tmpOut],
+    { encoding: "utf8" }
+  );
+  if (r.error || r.status !== 0 || !fs.existsSync(tmpOut) || fs.statSync(tmpOut).size < 1024) {
+    try { fs.unlinkSync(tmpOut); } catch { /* ignore */ }
+    throw new Error("ffmpeg MP3 transcode failed (is ffmpeg installed?): " + String((r.error && r.error.message) || r.stderr || "").slice(0, 300));
+  }
+  fs.renameSync(tmpOut, outMp3);
+}
+
 function transcriptOf(lines) {
   return lines.map((pair) => pair[0] + ": " + pair[1]).join("\n") + "\n";
 }
@@ -345,8 +362,12 @@ function main() {
       skipped++;
       return;
     }
-    const wav = path.join(AUDIO, demo.id + ".wav");
-    const exists = fs.existsSync(wav) && byId.has(demo.id);
+    const mp3 = path.join(AUDIO, demo.id + ".mp3");
+    const legacyWav = path.join(AUDIO, demo.id + ".wav");
+    const exists = fs.existsSync(mp3) && byId.has(demo.id);
+    if (exists && fs.existsSync(legacyWav)) {
+      try { fs.unlinkSync(legacyWav); } catch { /* ignore */ }
+    }
     if (exists && !FORCE) {
       // Still refresh metadata so labels/summaries stay current
       const prev = byId.get(demo.id) || {};
@@ -357,7 +378,7 @@ function main() {
         summary: demo.summary,
         customer: demo.customer,
         transcript: transcriptOf(demo.lines),
-        recordingFile: "audio/" + demo.id + ".wav",
+        recordingFile: "audio/" + demo.id + ".mp3",
         source: "demo-seed",
         demo: true,
         permanentDemo: true,
@@ -368,13 +389,20 @@ function main() {
     }
     if (exists && FORCE) {
       try {
-        fs.unlinkSync(wav);
+        fs.unlinkSync(mp3);
       } catch {
         /* ignore */
       }
     }
     console.log(`[${i + 1}/${DEMOS.length}] dual-voice ${demo.id}…`);
-    speakDialogToWav(demo.lines, wav, voiceMap);
+    const wavTmp = path.join(os.tmpdir(), "vantora-" + demo.id + "-" + process.pid + ".wav");
+    try {
+      speakDialogToWav(demo.lines, wavTmp, voiceMap);
+      wavToMp3(wavTmp, mp3);
+    } finally {
+      try { fs.unlinkSync(wavTmp); } catch { /* ignore */ }
+    }
+    try { fs.unlinkSync(legacyWav); } catch { /* ignore */ }
     const started = new Date(Date.now() - (i + 1) * 45 * 60 * 1000);
     const ended = new Date(started.getTime() + 40000 + demo.lines.length * 2500);
     byId.set(demo.id, {
@@ -389,7 +417,7 @@ function main() {
       customer: demo.customer,
       transcript: transcriptOf(demo.lines),
       summary: demo.summary,
-      recordingFile: "audio/" + demo.id + ".wav",
+      recordingFile: "audio/" + demo.id + ".mp3",
       archivedAt: new Date().toISOString(),
       source: "demo-seed",
       demo: true,

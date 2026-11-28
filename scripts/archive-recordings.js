@@ -7,6 +7,8 @@
  *    verified (≥1 KB + real audio magic bytes) and atomically renamed into place.
  *  - Existing rows whose audio is missing/stub are repaired (re-downloaded) when VAPI still has it.
  *  - Stub (<1 KB) and partial files are deleted; tombstoned ids lose their audio.
+ *  - Non-MP3 downloads (e.g. VAPI's stereo WAV fallback) are transcoded to mono MP3 with ffmpeg;
+ *    if ffmpeg is missing or fails, the ORIGINAL file is saved instead (audio is never lost).
  *  - manifest.json lists every audio file with size + sha256 (the workflow verifies it before push).
  *
  * Exit codes: 0 = complete, 2 = some rows/recordings could not be archived (see status), 1 = fatal.
@@ -19,6 +21,7 @@ const os = require("os");
 const path = require("path");
 const crypto = require("crypto");
 const https = require("https");
+const { spawnSync } = require("child_process");
 
 const ROOT = path.join(__dirname, "..");
 const WEB = path.join(ROOT, "web");
@@ -150,6 +153,33 @@ function inspectAudio(file) {
 
 let tmpCounter = 0;
 
+let ffmpegChecked = null;
+function hasFfmpeg() {
+  if (ffmpegChecked === null) {
+    const r = spawnSync("ffmpeg", ["-version"], { encoding: "utf8" });
+    ffmpegChecked = !r.error && r.status === 0;
+    if (!ffmpegChecked) console.warn("ffmpeg not available — non-MP3 recordings are saved as downloaded.");
+  }
+  return ffmpegChecked;
+}
+
+/** Transcode any audio file to mono MP3 (64 kbps). Returns true only if dest is a valid MP3. */
+function transcodeToMp3(src, dest) {
+  if (!hasFfmpeg()) return false;
+  try {
+    const r = spawnSync(
+      "ffmpeg",
+      ["-y", "-loglevel", "error", "-i", src, "-vn", "-ac", "1", "-ar", "24000", "-codec:a", "libmp3lame", "-b:a", "64k", "-f", "mp3", dest],
+      { encoding: "utf8", timeout: 180000 }
+    );
+    if (r.error || r.status !== 0) return false;
+    const info = inspectAudio(dest);
+    return info.ok && info.kind === "mp3";
+  } catch {
+    return false;
+  }
+}
+
 /** Download (no auth header — signed URLs only) to a unique temp file. Resolves temp path. */
 function downloadToTemp(url, id, redirects = 0) {
   return new Promise((resolve, reject) => {
@@ -270,8 +300,21 @@ async function fetchAudio(apiKey, call) {
     let tmp = null;
     try {
       tmp = await downloadToTemp(url, call.id);
-      const info = inspectAudio(tmp);
+      let info = inspectAudio(tmp);
       if (!info.ok) throw new Error(`not valid audio (${info.size} bytes)`);
+      if (info.kind !== "mp3") {
+        // Prefer MP3 everywhere; keep the original if the transcode is unavailable or fails
+        const conv = path.join(AUDIO_DIR, `.${call.id}.part-${process.pid}-${++tmpCounter}-conv`);
+        if (transcodeToMp3(tmp, conv)) {
+          fs.rmSync(tmp, { force: true });
+          tmp = conv;
+          info = inspectAudio(conv);
+          console.log(`Transcoded ${call.id} to MP3`);
+        } else {
+          fs.rmSync(conv, { force: true });
+          console.warn(`Could not transcode ${call.id} (${info.kind}) to MP3 — saving the original.`);
+        }
+      }
       const dest = path.join(AUDIO_DIR, `${call.id}.${info.kind}`);
       // Remove other-extension copies so there is exactly one file per id
       for (const ext of ["mp3", "wav", "ogg", "webm"]) {
@@ -367,6 +410,29 @@ function cleanupAudioDir(byId, deletedIds) {
     }
   }
   return removed;
+}
+
+/** One-time upgrade: rows still pointing at .wav/.ogg/.webm get a real MP3 (original removed only on success). */
+function migrateRowsToMp3(byId, deletedIds) {
+  let migrated = 0;
+  for (const [id, row] of byId) {
+    if (deletedIds.has(id)) continue;
+    const src = audioPathFor(row);
+    if (!src || /\.mp3$/i.test(src) || !inspectAudio(src).ok) continue;
+    const base = path.basename(src).replace(/\.[^.]+$/, "");
+    const dest = path.join(AUDIO_DIR, `${base}.mp3`);
+    const conv = path.join(AUDIO_DIR, `.${base}.part-${process.pid}-${++tmpCounter}-mig`);
+    if (!transcodeToMp3(src, conv)) {
+      fs.rmSync(conv, { force: true });
+      continue;
+    }
+    fs.renameSync(conv, dest);
+    fs.rmSync(src, { force: true });
+    byId.set(id, { ...row, recordingFile: `audio/${base}.mp3` });
+    migrated += 1;
+    console.log(`Migrated ${id} to MP3`);
+  }
+  return migrated;
 }
 
 function writeManifest() {
@@ -472,6 +538,7 @@ async function main() {
     repaired += round.repaired;
   }
 
+  migrateRowsToMp3(byId, deletedIds);
   const removedFiles = cleanupAudioDir(byId, deletedIds);
 
   const calls = [...byId.values()].sort(
