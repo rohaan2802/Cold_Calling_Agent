@@ -16,13 +16,12 @@
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <script>(function(){try{var t=localStorage.getItem('vantora-theme');var q=new URLSearchParams(location.search).get('theme');if(q==='dark'||q==='light')t=q;if(!t)t='dark';document.documentElement.setAttribute('data-theme',t);}catch(e){document.documentElement.setAttribute('data-theme','dark');}})();</script>
-<link rel="stylesheet" href="assets/css/style.css?v=nowrap3">
+<link rel="stylesheet" href="assets/css/style.css?v=navspace6">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="nav">
 <div class="container nav-inner">
-<a class="brand" href="#top" aria-label="Vantora Alex home"><span class="brand-logo" aria-hidden="true">VA</span><span>Vantora · Alex</span></a>
 <ul class="nav-links" id="nav-links">
 <li><a href="#links">Links</a></li>
 <li><a href="#overview">Overview</a></li>
@@ -39,6 +38,7 @@
 <li><a href="#limits">Limits</a></li>
 <li><a href="#author">Author</a></li>
 </ul>
+<div class="nav-tools">
 <button class="icon-btn menu-btn" id="menu-toggle" type="button" aria-label="Open menu" aria-expanded="false" aria-controls="nav-links">
 <svg class="ico-open" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
 <svg class="ico-close" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -47,6 +47,8 @@
 <svg class="moon" viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.5 15.2A8.2 8.2 0 0 1 8.8 3.5 9.6 9.6 0 1 0 20.5 15.2z"/></svg>
 <svg class="sun" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.4" fill="currentColor"/><g stroke="currentColor" stroke-width="2.6" stroke-linecap="round"><path d="M12 1.4v2.6M12 20v2.6M1.4 12h2.6M20 12h2.6M4.4 4.4l1.9 1.9M17.7 17.7l1.9 1.9M4.4 19.6l1.9-1.9M17.7 6.3l1.9-1.9"/></g></svg>
 </button>
+</div>
+
 </div>
 </header>
 <main id="main">
@@ -229,20 +231,20 @@
 <section id="env"><div class="container">
 <h2 class="reveal">Environment Variables</h2>
 <p class="sub reveal">Copy <code>.env.example</code> → <code>.env</code> and set the same names in Vercel. Never commit real values — the table uses placeholders only. After changing Vercel env vars, redeploy. The full list (including archive-script defaults) is in the <a href="https://github.com/rohaan2802/Cold_Calling_Agent/blob/main/README.md#environment-variables" target="_blank" rel="noopener">README</a>.</p>
-<div class="table-wrap reveal"><table>
-<thead><tr><th>Variable</th><th>Required</th><th>What to set / where to get it</th></tr></thead>
+<div class="table-wrap reveal"><table class="env-table">
+<thead><tr><th>Variable</th><th class="env-req">Required</th><th>What to set / where to get it</th></tr></thead>
 <tbody>
-<tr><td><code>ADMIN_USERNAME</code></td><td>Yes — login</td><td>Login username (3+ characters). From the credentials file generated for this demo (not in the repo).</td></tr>
-<tr><td><code>ADMIN_PASSWORD_HASH</code></td><td>Yes — login</td><td>scrypt hash <code>scrypt$N$r$p$&lt;salt&gt;$&lt;hash&gt;</code> — not the password itself. Same credentials file.</td></tr>
-<tr><td><code>SESSION_SECRET</code></td><td>Yes — login</td><td>32+ random characters. Same credentials file. Changing it signs everyone out.</td></tr>
-<tr><td><code>VAPI_WEBHOOK_SECRET</code></td><td>Yes, or every webhook is 401</td><td>Long random secret (24+). Same credentials file. Set the <strong>same</strong> value in VAPI → Assistant (and Phone Number if it has a Server URL) → Server URL → Secret.</td></tr>
-<tr><td><code>VAPI_API_KEY</code></td><td>Yes, for live history, outbound, archive</td><td>VAPI <strong>private</strong> API key (dashboard → API keys). Also add it as a GitHub Actions secret.</td></tr>
-<tr><td><code>VAPI_PUBLIC_KEY</code> · <code>VAPI_ASSISTANT_ID</code></td><td>Yes, for the Call Agent</td><td>VAPI dashboard public key and assistant id. Sent to the browser only after login. <code>NEXT_PUBLIC_VAPI_*</code> still works as a legacy fallback but is no longer needed.</td></tr>
-<tr><td><code>VAPI_PHONE_NUMBER_ID</code></td><td>Only for outbound</td><td>VAPI dashboard → Phone numbers.</td></tr>
-<tr><td><code>GITHUB_TOKEN</code> · <code>GITHUB_REPO</code></td><td>Yes on Vercel, for Pull / rename / delete / (A) checks</td><td>A GitHub token with <code>contents:write</code> on this repo (classic <code>repo</code> scope is enough, including <code>repository_dispatch</code>). <code>GITHUB_REPO</code> is <code>owner/repo</code>. Optional alias: <code>ARCHIVE_GITHUB_TOKEN</code>.</td></tr>
-<tr><td><code>HISTORY_INCLUDE_VAPI</code></td><td>No (default <code>1</code>)</td><td><code>1</code> hybrid live + archive; <code>0</code> archive-only.</td></tr>
-<tr><td><code>OUTBOUND_MAX_PER_HOUR</code></td><td>No (default <code>10</code>)</td><td>Positive integer, per server instance.</td></tr>
-<tr><td><code>GROQ_API_KEY</code></td><td>No, not read by the Next.js app</td><td>From console.groq.com/keys — usually pasted into the VAPI dashboard, not Vercel.</td></tr>
+<tr><td data-label="Variable"><code>ADMIN_USERNAME</code></td><td data-label="Required" class="env-req">Yes — login</td><td data-label="What to set">Login username (3+ characters). From the credentials file generated for this demo (not in the repo).</td></tr>
+<tr><td data-label="Variable"><code>ADMIN_PASSWORD_HASH</code></td><td data-label="Required" class="env-req">Yes — login</td><td data-label="What to set">scrypt hash <code>scrypt$N$r$p$&lt;salt&gt;$&lt;hash&gt;</code> — not the password itself. Same credentials file.</td></tr>
+<tr><td data-label="Variable"><code>SESSION_SECRET</code></td><td data-label="Required" class="env-req">Yes — login</td><td data-label="What to set">32+ random characters. Same credentials file. Changing it signs everyone out.</td></tr>
+<tr><td data-label="Variable"><code>VAPI_WEBHOOK_SECRET</code></td><td data-label="Required" class="env-req" title="Yes, or every webhook is 401"><span class="req-full">Yes, or every webhook is 401</span><span class="req-short">Yes, else 401</span></td><td data-label="What to set">Long random secret (24+). Same credentials file. Set the <strong>same</strong> value in VAPI → Assistant (and Phone Number if it has a Server URL) → Server URL → Secret.</td></tr>
+<tr><td data-label="Variable"><code>VAPI_API_KEY</code></td><td data-label="Required" class="env-req" title="Yes, for live history, outbound, archive"><span class="req-full">Yes, for live history, outbound, archive</span><span class="req-short">Yes — live / archive</span></td><td data-label="What to set">VAPI <strong>private</strong> API key (dashboard → API keys). Also add it as a GitHub Actions secret.</td></tr>
+<tr><td data-label="Variable"><code>VAPI_PUBLIC_KEY</code> · <code>VAPI_ASSISTANT_ID</code></td><td data-label="Required" class="env-req" title="Yes, for the Call Agent"><span class="req-full">Yes, for the Call Agent</span><span class="req-short">Yes — Call Agent</span></td><td data-label="What to set">VAPI dashboard public key and assistant id. Sent to the browser only after login. <code>NEXT_PUBLIC_VAPI_*</code> still works as a legacy fallback but is no longer needed.</td></tr>
+<tr><td data-label="Variable"><code>VAPI_PHONE_NUMBER_ID</code></td><td data-label="Required" class="env-req" title="Only for outbound"><span class="req-full">Only for outbound</span><span class="req-short">Outbound only</span></td><td data-label="What to set">VAPI dashboard → Phone numbers.</td></tr>
+<tr><td data-label="Variable"><code>GITHUB_TOKEN</code> · <code>GITHUB_REPO</code></td><td data-label="Required" class="env-req" title="Yes on Vercel, for Pull / rename / delete / (A) checks"><span class="req-full">Yes on Vercel, for Pull / rename / delete / (A) checks</span><span class="req-short">Yes on Vercel</span></td><td data-label="What to set">A GitHub token with <code>contents:write</code> on this repo (classic <code>repo</code> scope is enough, including <code>repository_dispatch</code>). <code>GITHUB_REPO</code> is <code>owner/repo</code>. Optional alias: <code>ARCHIVE_GITHUB_TOKEN</code>.</td></tr>
+<tr><td data-label="Variable"><code>HISTORY_INCLUDE_VAPI</code></td><td data-label="Required" class="env-req" title="No (default 1)"><span class="req-full">No (default <code>1</code>)</span><span class="req-short">Optional (default 1)</span></td><td data-label="What to set"><code>1</code> hybrid live + archive; <code>0</code> archive-only.</td></tr>
+<tr><td data-label="Variable"><code>OUTBOUND_MAX_PER_HOUR</code></td><td data-label="Required" class="env-req" title="No (default 10)"><span class="req-full">No (default <code>10</code>)</span><span class="req-short">Optional (default 10)</span></td><td data-label="What to set">Positive integer, per server instance.</td></tr>
+<tr><td data-label="Variable"><code>GROQ_API_KEY</code></td><td data-label="Required" class="env-req" title="No, not read by the Next.js app"><span class="req-full">No, not read by the Next.js app</span><span class="req-short">No — unused by app</span></td><td data-label="What to set">From console.groq.com/keys — usually pasted into the VAPI dashboard, not Vercel.</td></tr>
 </tbody>
 </table></div>
 </div></section>
@@ -421,6 +423,6 @@ cd web &amp;&amp; npm install &amp;&amp; npm run dev</code></pre></div>
 <img alt="">
 <p></p>
 </div>
-<script src="assets/js/main.js"></script>
+<script src="assets/js/main.js?v=navspace6"></script>
 </body>
 </html>

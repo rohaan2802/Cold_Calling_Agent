@@ -11,6 +11,9 @@
   function setMenu(open){links.classList.toggle('open',open);menuBtn.setAttribute('aria-expanded',open?'true':'false');menuBtn.setAttribute('aria-label',open?'Close menu':'Open menu')}
   menuBtn.addEventListener('click',function(){setMenu(!links.classList.contains('open'))});
   links.addEventListener('click',function(e){if(e.target.tagName==='A')setMenu(false)});
+  var menuMq=window.matchMedia('(max-width:768px)');
+  function onMenuMq(e){if(!e.matches)setMenu(false)}
+  if(menuMq.addEventListener)menuMq.addEventListener('change',onMenuMq);else if(menuMq.addListener)menuMq.addListener(onMenuMq);
 
   var navA=[].slice.call(links.querySelectorAll('a'));
   var secs=navA.map(function(a){return document.querySelector(a.getAttribute('href'))}).filter(Boolean);
