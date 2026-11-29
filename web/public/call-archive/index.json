@@ -1,6 +1,22 @@
 {
-  "updatedAt": "2026-11-29T20:12:20.243Z",
+  "updatedAt": "2026-11-29T21:15:58.421Z",
   "calls": [
+    {
+      "id": "01a228f4-9dc7-7002-abf6-e947359c72a5",
+      "type": "webCall",
+      "status": "ended",
+      "endedReason": "customer-ended-call",
+      "startedAt": "2026-11-29T20:17:29.834Z",
+      "endedAt": "2026-11-29T20:18:34.269Z",
+      "createdAt": "2026-11-29T20:17:29.543Z",
+      "cost": 0.0749,
+      "assistantId": "29ef7ba6-0642-442f-bb6e-8798734fd7a6",
+      "transcript": "Alex: Hey. Alex from Ventura. We help teams stop drowning in follow ups. Got a quick 30 seconds?\nProspect: Yeah. I have 30 seconds But what if I am not interested?\nAlex: Totally fair. I get that. Just so you know, most folks we chat with end up saving about 5 to 10 hours a week on follow ups.\nAlex: If you ever want a super quick 5 minute walk through or just a 1 pager in your inbox, let me know. No pressure at all.\nProspect: Yeah. Call back me on Sunday at 7PM.\nAlex: Sure thing. I've penciled in a callback for Sunday at 7PM. What's the best number to reach you at?\nProspect: Okay. Bye bye. Thank you so much.\nAlex: Thanks. Got it. Thanks for your time.\n",
+      "summary": "",
+      "recordingFile": "audio/01a228f4-9dc7-7002-abf6-e947359c72a5.mp3",
+      "archivedAt": "2026-11-29T21:14:46.345Z",
+      "source": "vapi-sync"
+    },
     {
       "id": "01a22435-77c8-7004-bbf5-f2d7334c1d6a",
       "type": "webCall",
