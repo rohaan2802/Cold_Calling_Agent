@@ -1,6 +1,22 @@
 {
-  "updatedAt": "2026-11-29T21:15:58.421Z",
+  "updatedAt": "2026-11-29T21:45:11.503Z",
   "calls": [
+    {
+      "id": "01a22942-c430-7005-b654-e1cda9859253",
+      "type": "webCall",
+      "status": "ended",
+      "endedReason": "customer-ended-call",
+      "startedAt": "2026-11-29T21:42:51.476Z",
+      "endedAt": "2026-11-29T21:43:28.357Z",
+      "createdAt": "2026-11-29T21:42:51.184Z",
+      "cost": 0.0406,
+      "assistantId": "29ef7ba6-0642-442f-bb6e-8798734fd7a6",
+      "transcript": "",
+      "summary": "",
+      "recordingFile": "audio/01a22942-c430-7005-b654-e1cda9859253.mp3",
+      "archivedAt": "2026-11-29T21:44:00.190Z",
+      "source": "vapi-sync"
+    },
     {
       "id": "01a228f4-9dc7-7002-abf6-e947359c72a5",
       "type": "webCall",
