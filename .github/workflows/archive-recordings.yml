@@ -107,8 +107,8 @@ jobs:
             { echo '### Archive status'; echo '```json'; cat "$ARCHIVE_STATUS_FILE"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           fi
 
-      - name: Fail if some recordings could not be archived
+      - name: Fail if a recoverable recording could not be archived
         if: steps.sync.outputs.code == '2'
         run: |
-          echo "::error::Some recordings could not be archived (see the status summary). They keep playing from VAPI (V) until a later run succeeds."
+          echo "::error::A recoverable recording could not be archived (transient 5xx/network error, or an existing archive row is missing its audio). See the log and status summary for each id and reason. Unrecoverable VAPI 404s/stubs do not fail this job. The transient ones keep playing from VAPI (V) until a later run succeeds."
           exit 1
