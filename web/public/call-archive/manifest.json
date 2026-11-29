@@ -1,15 +1,10 @@
 {
-  "updatedAt": "2026-11-28T22:32:16.565Z",
+  "updatedAt": "2026-11-29T20:12:20.369Z",
   "files": [
     {
       "file": "audio/01a1fea7-839d-7002-91ee-f1802110c5e2.mp3",
       "size": 134396,
       "sha256": "f94d51775894e1c3e33417e3a8bd3f7b5b10f569bc10527458bf3a806715c653"
-    },
-    {
-      "file": "audio/01a2046b-e2c7-7003-a6c8-57543810a18b.mp3",
-      "size": 172663,
-      "sha256": "51d199feddaeed208f104954627638e3411f6b268a3dcf4b9429784d448c61f4"
     },
     {
       "file": "audio/01a20545-a856-7000-88c6-af16a367f262.mp3",
