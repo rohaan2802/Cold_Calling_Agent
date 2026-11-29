@@ -387,7 +387,7 @@ cd web &amp;&amp; npm install &amp;&amp; npm run dev</code></pre></div>
 <tbody>
 <tr><td>Call Agent won’t start</td><td>Check <code>NEXT_PUBLIC_VAPI_*</code> + mic permission</td></tr>
 <tr><td>Stuck on <code>(V)</code> or <code>(P)</code></td><td>Pull / webhook or daily Action; check <code>VAPI_API_KEY</code> and <code>VAPI_WEBHOOK_SECRET</code></td></tr>
-<tr><td>Cannot sign in</td><td>Set the three login env vars and redeploy. After 5 failed tries wait up to 15 min (the login page shows the remaining time) or redeploy to clear the lock. Forgotten password: update <code>ADMIN_PASSWORD_HASH</code> and redeploy</td></tr>
+<tr><td>Cannot sign in</td><td>Set the three login env vars and redeploy. After 5 failed tries wait up to 15 min for that connection (the login page shows the remaining time). After 30 failed tries across all visitors in 15 minutes, wait up to 5 min for the everyone-pause. Or redeploy to clear the lock. Forgotten password: update <code>ADMIN_PASSWORD_HASH</code> and redeploy</td></tr>
 <tr><td>Rename fails on Vercel</td><td>Set <code>GITHUB_TOKEN</code> + <code>GITHUB_REPO</code></td></tr>
 <tr><td>Outbound rejected</td><td>Daily free-number limit or missing phone id</td></tr>
 </tbody>

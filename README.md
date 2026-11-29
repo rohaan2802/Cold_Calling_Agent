@@ -174,8 +174,7 @@ Full write-up: [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 signed session cookie (HttpOnly, Secure, SameSite=Lax, 12 h). Only `/login`, the login API,
 static assets and the VAPI webhook (shared-secret header) are reachable signed-out.
 Credentials live only in Vercel env vars (`ADMIN_USERNAME`, `ADMIN_PASSWORD_HASH` as scrypt,
-`SESSION_SECRET`) — if any is missing, nobody can sign in. Failed logins are rate-limited and
-locked out for 15 minutes.
+`SESSION_SECRET`) — if any is missing, nobody can sign in. Failed logins are rate-limited (10 requests per minute per IP) and locked out for 15 minutes after 5 failed tries; 30 failures across all visitors in 15 minutes pauses sign-in for everyone for 5 minutes. These windows are fixed from the first attempt.
 
 ---
 
@@ -580,7 +579,7 @@ Same 24 figures appear on the [GitHub Pages gallery](https://rohaan2802.github.i
 | Rename fails on Vercel | Set `GITHUB_TOKEN` + `GITHUB_REPO` |
 | Urdu sounds broken / silent | Keep replies Roman Urdu only (no Arabic script) |
 | Outbound rejected | Free-number daily limit or missing `VAPI_PHONE_NUMBER_ID` |
-| Sent to `/login` and cannot sign in | Confirm the three login env vars are set in Vercel and you redeployed. If you just failed 5 times, wait up to 15 minutes (the page shows the remaining time) or redeploy to clear the in-memory lock. Forgotten password: update `ADMIN_PASSWORD_HASH` and redeploy |
+| Sent to `/login` and cannot sign in | Confirm the three login env vars are set in Vercel and you redeployed. If you just failed 5 times, wait up to 15 minutes for that connection (the page shows the remaining time). After 30 failed tries across all visitors in 15 minutes, wait up to 5 minutes for the everyone-pause. Or redeploy to clear the in-memory lock. Forgotten password: update `ADMIN_PASSWORD_HASH` and redeploy |
 | Webhook / new calls never archive | Set the same `VAPI_WEBHOOK_SECRET` in Vercel and in VAPI Server URL Secret; confirm `GITHUB_TOKEN` can dispatch the workflow |
 
 ---

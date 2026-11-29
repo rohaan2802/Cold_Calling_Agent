@@ -41,7 +41,7 @@
 ## Login lock
 
 - Every page redirects to `/login`; every API returns 401 without a signed session cookie. Credentials live only in env vars (scrypt password hash + session secret) — never in the repo.
-- The login page shows a visible lockout note. Failed logins: 5 tries per IP in 15 minutes locks that IP for 15 minutes (even with the correct password); 10 requests per minute per IP is a short rate limit; 30 failures across all IPs in 15 minutes locks everyone for 5 minutes. A successful login resets that IP’s count. Counters are per instance and reset on a redeploy. A `429` shows the remaining wait.
+- The login page shows a visible lockout note. Failed logins: 5 tries per IP in 15 minutes locks that IP for 15 minutes (even with the correct password); 10 requests per minute per IP is a short rate limit; 30 failures across all IPs in 15 minutes locks everyone for 5 minutes. A successful login resets that IP’s count. The all-visitors cap is not cleared by one success — it expires with its 15-minute window, or on a redeploy. Counters are per instance and reset on a redeploy. A `429` shows the remaining wait.
 
 ## Portfolio presentation
 
