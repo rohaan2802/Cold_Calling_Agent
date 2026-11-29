@@ -1,10 +1,13 @@
 name: Archive VAPI recordings
 
-# Manual trigger + ~hourly. Two jobs never run at once (git push race).
+# Manual trigger, Pull button / webhook (repository_dispatch), and weekly Sunday safety net.
+# Two jobs never run at once (git push race).
 on:
   workflow_dispatch:
+  repository_dispatch:
+    types: [archive-recordings]
   schedule:
-    - cron: "7 * * * *"
+    - cron: "15 3 * * 0" # Sunday 03:15 UTC (08:15 PKT)
 
 concurrency:
   group: archive-recordings
@@ -20,6 +23,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          token: ${{ secrets.ARCHIVE_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
 
       - name: Restore retry state
         id: retry-cache
@@ -32,7 +36,7 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
 
       - name: Install ffmpeg
         continue-on-error: true
@@ -42,9 +46,10 @@ jobs:
         id: sync
         env:
           VAPI_API_KEY: ${{ secrets.VAPI_API_KEY }}
-          ARCHIVE_FAST: "1"
-          # 15s + 45s: VAPI often writes the file after the call object is already "ended"
-          ARCHIVE_RETRY_WAITS: "15,45"
+          ARCHIVE_STATUS_FILE: ${{ runner.temp }}/archive-status.json
+          ARCHIVE_FAST: ${{ github.event_name == 'schedule' && '0' || '1' }}
+          # Manual / Pull / webhook: wait for VAPI to finalize the file after "ended"
+          ARCHIVE_RETRY_WAITS: ${{ github.event_name == 'schedule' && '' || '15,45' }}
           ARCHIVE_RETRY_STATE_FILE: ${{ runner.temp }}/vantora-archive-retry-state.json
         run: |
           set +e
@@ -60,6 +65,15 @@ jobs:
         with:
           path: ${{ runner.temp }}/vantora-archive-retry-state.json
           key: archive-retry-state-${{ github.run_id }}
+
+      - name: Report
+        if: always()
+        env:
+          ARCHIVE_STATUS_FILE: ${{ runner.temp }}/archive-status.json
+        run: |
+          if [ -f "$ARCHIVE_STATUS_FILE" ]; then
+            { echo '### Archive status'; echo '```json'; cat "$ARCHIVE_STATUS_FILE"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: Verify archive integrity
         id: verify
@@ -86,12 +100,32 @@ jobs:
               console.error("VERIFY FAIL: index rows missing audio files: " + missing.join(", "));
               process.exit(1);
             }
-            const files = [...disk].sort().map((name) => {
-              const buf = fs.readFileSync(path.join(audioDir, name));
-              return { file: "audio/" + name, size: buf.length, sha256: crypto.createHash("sha256").update(buf).digest("hex") };
-            });
             const manPath = path.join(root, "manifest.json");
             const prev = fs.existsSync(manPath) ? JSON.parse(fs.readFileSync(manPath, "utf8")) : { files: [] };
+            let bad = 0;
+            for (const f of prev.files || []) {
+              const fp = path.join(root, f.file);
+              if (!fs.existsSync(fp)) {
+                console.error("bad file " + f.file + " (missing)");
+                bad++;
+                continue;
+              }
+              const b = fs.readFileSync(fp);
+              const sha = crypto.createHash("sha256").update(b).digest("hex");
+              if (b.length !== f.size || b.length < 1024 || sha !== f.sha256) {
+                console.error("bad file " + f.file);
+                bad++;
+              }
+            }
+            const files = [...disk].sort().map((name) => {
+              const buf = fs.readFileSync(path.join(audioDir, name));
+              if (buf.length < 1024) {
+                console.error("bad file audio/" + name + " (only " + buf.length + " bytes)");
+                bad++;
+              }
+              return { file: "audio/" + name, size: buf.length, sha256: crypto.createHash("sha256").update(buf).digest("hex") };
+            });
+            if (bad) process.exit(1);
             if (JSON.stringify(prev.files || []) !== JSON.stringify(files)) {
               fs.writeFileSync(manPath, JSON.stringify({ updatedAt: new Date().toISOString(), files }, null, 2) + "\n");
               console.log("Manifest rewritten to match disk.");
@@ -111,6 +145,11 @@ jobs:
             echo "No archive changes."
             exit 0
           fi
+          # Pre-push check: every staged audio blob is >=1 KB
+          for f in $(git diff --staged --name-only --diff-filter=AM -- "web/public/call-archive/audio"); do
+            size=$(git cat-file -s ":$f")
+            if [ "$size" -lt 1024 ]; then echo "::error::$f is only $size bytes"; exit 1; fi
+          done
           # Atomic: one commit is all-or-nothing. Never leave a half-written tree.
           git commit -m "chore: archive VAPI recordings"
           echo "changed=true" >> "$GITHUB_OUTPUT"
@@ -157,7 +196,7 @@ jobs:
             exit 1
           fi
           if [ "$verify" = "failure" ]; then
-            echo "::error::Archive job failed: the on-disk archive failed integrity verification (an existing row is missing its audio file). No archive commit was pushed."
+            echo "::error::Archive job failed: the on-disk archive failed integrity verification (an existing row is missing its audio file, a file is under 1 KB, or a sha256/size does not match the manifest). No archive commit was pushed."
             exit 1
           fi
           if [ "$push" = "failure" ]; then
