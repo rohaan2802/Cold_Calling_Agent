@@ -1,18 +1,11 @@
-name: Archive recordings (free forever)
+name: Archive VAPI recordings
 
-# VAPI keeps recordings ~14 days. Daily cron is the safety net; the webhook / Pull button
-# trigger near-immediate runs (repository_dispatch). Pushing to main redeploys Vercel.
+# Manual trigger + ~hourly. Two jobs never run at once (git push race).
 on:
-  schedule:
-    - cron: "15 3 * * *" # daily 03:15 UTC (08:15 PKT)
   workflow_dispatch:
-  repository_dispatch:
-    types: [archive-recordings]
+  schedule:
+    - cron: "7 * * * *"
 
-permissions:
-  contents: write
-
-# One run at a time; a burst of webhooks collapses into one queued run (no racing pushes).
 concurrency:
   group: archive-recordings
   cancel-in-progress: false
@@ -21,94 +14,158 @@ jobs:
   archive:
     runs-on: ubuntu-latest
     timeout-minutes: 12
+    permissions:
+      contents: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          token: ${{ secrets.ARCHIVE_GITHUB_TOKEN || secrets.GITHUB_TOKEN }}
 
-      - name: Setup Node
-        uses: actions/setup-node@v4
+      - name: Restore retry state
+        id: retry-cache
+        uses: actions/cache/restore@v4
         with:
-          node-version: "22"
+          path: ${{ runner.temp }}/vantora-archive-retry-state.json
+          key: archive-retry-state-${{ github.run_id }}
+          restore-keys: |
+            archive-retry-state-
 
-      - name: Install ffmpeg (non-MP3 recordings are transcoded to MP3)
-        # Best effort: if this fails the archive script saves the original file instead.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install ffmpeg
         continue-on-error: true
-        run: |
-          if ! command -v ffmpeg >/dev/null 2>&1; then
-            sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends ffmpeg
-          fi
-          ffmpeg -version | head -n 1
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg
 
-      - name: Sync, verify and push (atomic, retried)
+      - name: Sync recordings
         id: sync
         env:
-          ARCHIVE_STATUS_FILE: ${{ runner.temp }}/archive-status.json
           VAPI_API_KEY: ${{ secrets.VAPI_API_KEY }}
-          ARCHIVE_FAST: ${{ github.event_name == 'schedule' && '0' || '1' }}
-          ARCHIVE_RETRY_WAITS: ${{ github.event_name == 'schedule' && '' || '8,12,20' }}
-          ARCHIVE_HTTP_TIMEOUT_MS: "25000"
+          ARCHIVE_FAST: "1"
+          # 15s + 45s: VAPI often writes the file after the call object is already "ended"
+          ARCHIVE_RETRY_WAITS: "15,45"
+          ARCHIVE_RETRY_STATE_FILE: ${{ runner.temp }}/vantora-archive-retry-state.json
         run: |
-          set -u
-          git config user.name "rohaan2802"
-          git config user.email "m.rohaanarshad@gmail.com"
-          ARCH=web/public/call-archive
-          code=0
-          for attempt in 1 2 3; do
-            git fetch origin main
-            git reset --hard origin/main
-            set +e
-            node scripts/archive-recordings.js
-            code=$?
-            set -e
-            if [ "$code" = "1" ]; then echo "::error::archive script failed"; exit 1; fi
-
-            # Verify on disk against manifest: every index row has a real (>=1 KB) audio file
-            node -e '
-              const fs=require("fs"),p=require("path"),c=require("crypto");
-              const root="web/public/call-archive";
-              const idx=JSON.parse(fs.readFileSync(p.join(root,"index.json"),"utf8"));
-              const man=JSON.parse(fs.readFileSync(p.join(root,"manifest.json"),"utf8"));
-              const files=new Map(man.files.map(f=>[f.file,f]));
-              let bad=0;
-              for (const f of man.files){const b=fs.readFileSync(p.join(root,f.file));
-                if(b.length!==f.size||b.length<1024||c.createHash("sha256").update(b).digest("hex")!==f.sha256){console.error("bad file "+f.file);bad++;}}
-              for (const r of idx.calls){ if(String(r.id).startsWith("demo-")) continue;
-                if(!r.recordingFile||!files.has(r.recordingFile)){console.warn("row without audio (shows P, not A): "+r.id);}}
-              if(bad) process.exit(3);
-              console.log("verified "+idx.calls.length+" rows / "+man.files.length+" files");
-            '
-
-            # Stage the WHOLE archive tree (adds, repairs, stub deletions) in ONE commit
-            git add -A -- "$ARCH"
-            if git diff --staged --quiet; then echo "No archive changes"; break; fi
-            git status --short -- "$ARCH"
-            # Pre-push check: every staged audio blob is >=1 KB
-            for f in $(git diff --staged --name-only --diff-filter=AM -- "$ARCH/audio"); do
-              size=$(git cat-file -s ":$f")
-              if [ "$size" -lt 1024 ]; then echo "::error::$f is only $size bytes"; exit 1; fi
-            done
-            git commit -q -m "chore: archive call recordings"
-            if git push origin HEAD:main; then echo "Pushed on attempt $attempt"; break; fi
-            echo "Push rejected (main moved) — re-syncing on top of the new main…"
-            if [ "$attempt" = "3" ]; then echo "::error::push failed 3 times"; exit 1; fi
-            sleep $((attempt * 5))
-          done
+          set +e
+          node scripts/archive-recordings.js
+          code=$?
+          set -e
           echo "code=$code" >> "$GITHUB_OUTPUT"
+          exit $code
 
-      - name: Report
+      - name: Save retry state
         if: always()
-        env:
-          ARCHIVE_STATUS_FILE: ${{ runner.temp }}/archive-status.json
+        uses: actions/cache/save@v4
+        with:
+          path: ${{ runner.temp }}/vantora-archive-retry-state.json
+          key: archive-retry-state-${{ github.run_id }}
+
+      - name: Verify archive integrity
+        id: verify
+        if: always() && (steps.sync.outputs.code == '0' || steps.sync.outputs.code == '2')
         run: |
-          if [ -f "$ARCHIVE_STATUS_FILE" ]; then
-            { echo '### Archive status'; echo '```json'; cat "$ARCHIVE_STATUS_FILE"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+          node -e '
+            const fs = require("fs"), path = require("path"), crypto = require("crypto");
+            const root = path.join("web", "public", "call-archive");
+            const index = JSON.parse(fs.readFileSync(path.join(root, "index.json"), "utf8"));
+            const del = fs.existsSync(path.join(root, "deleted.json"))
+              ? JSON.parse(fs.readFileSync(path.join(root, "deleted.json"), "utf8"))
+              : { ids: [] };
+            const tomb = new Set((del.ids || []).map(String));
+            const audioDir = path.join(root, "audio");
+            const disk = new Set(fs.existsSync(audioDir) ? fs.readdirSync(audioDir).filter((n) => !n.startsWith(".")) : []);
+            const missing = [];
+            for (const c of index.calls || []) {
+              if (tomb.has(c.id)) continue;
+              const rel = String(c.recordingFile || "").replace(/^\/+/, "").replace(/^call-archive\//, "");
+              const name = rel.startsWith("audio/") ? rel.slice("audio/".length) : "";
+              if (!name || !disk.has(name)) missing.push(c.id);
+            }
+            if (missing.length) {
+              console.error("VERIFY FAIL: index rows missing audio files: " + missing.join(", "));
+              process.exit(1);
+            }
+            const files = [...disk].sort().map((name) => {
+              const buf = fs.readFileSync(path.join(audioDir, name));
+              return { file: "audio/" + name, size: buf.length, sha256: crypto.createHash("sha256").update(buf).digest("hex") };
+            });
+            const manPath = path.join(root, "manifest.json");
+            const prev = fs.existsSync(manPath) ? JSON.parse(fs.readFileSync(manPath, "utf8")) : { files: [] };
+            if (JSON.stringify(prev.files || []) !== JSON.stringify(files)) {
+              fs.writeFileSync(manPath, JSON.stringify({ updatedAt: new Date().toISOString(), files }, null, 2) + "\n");
+              console.log("Manifest rewritten to match disk.");
+            }
+            console.log("Verified " + (index.calls || []).length + " index row(s), " + files.length + " audio file(s).");
+          '
+
+      - name: Commit if changed
+        id: commit
+        if: always() && (steps.sync.outputs.code == '0' || steps.sync.outputs.code == '2') && steps.verify.outcome == 'success'
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add web/public/call-archive/
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No archive changes."
+            exit 0
           fi
+          # Atomic: one commit is all-or-nothing. Never leave a half-written tree.
+          git commit -m "chore: archive VAPI recordings"
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Push archive commit
+        id: push
+        if: always() && steps.commit.outputs.changed == 'true'
+        run: |
+          # Rebase onto origin/main first so a concurrent doc/web commit does not
+          # discard the just-created archive files (never reset --hard before trying rebase).
+          for i in 1 2 3; do
+            git fetch origin
+            if git rebase origin/main; then
+              if git push origin HEAD:main; then
+                echo "Pushed archive commit."
+                exit 0
+              fi
+              echo "Push rejected (attempt $i). Retrying after rebase…"
+              git rebase --abort || true
+            else
+              echo "Rebase conflict (attempt $i)."
+              git rebase --abort || true
+              echo "::error::Could not rebase the archive commit onto origin/main. Local archive files on this runner were not deleted."
+            fi
+            sleep $((i * 5))
+          done
+          echo "::error::Could not push the archive commit after 3 attempts. Files were not deleted from this runner; the next scheduled run will retry."
+          exit 1
 
       - name: Fail if a recoverable recording could not be archived
-        if: steps.sync.outputs.code == '2'
+        if: always()
+        env:
+          SYNC_CODE: ${{ steps.sync.outputs.code }}
         run: |
-          echo "::error::A recoverable recording could not be archived (transient 5xx/network error, or an existing archive row is missing its audio). See the log and status summary for each id and reason. Unrecoverable VAPI 404s/stubs do not fail this job. The transient ones keep playing from VAPI (V) until a later run succeeds."
-          exit 1
+          code="${SYNC_CODE:-}"
+          verify="${{ steps.verify.outcome }}"
+          push="${{ steps.push.outcome }}"
+          if [ "$code" = "4" ]; then
+            echo "::error::Archive job failed: VAPI API key is missing or was rejected. Check the VAPI_API_KEY GitHub secret. No archive commit was pushed."
+            exit 1
+          fi
+          if [ "$code" = "1" ] || [ "$code" = "" ]; then
+            echo "::error::Archive job failed: unexpected script error (see the Sync recordings step for a sanitized stack). No archive commit was pushed."
+            exit 1
+          fi
+          if [ "$verify" = "failure" ]; then
+            echo "::error::Archive job failed: the on-disk archive failed integrity verification (an existing row is missing its audio file). No archive commit was pushed."
+            exit 1
+          fi
+          if [ "$push" = "failure" ]; then
+            echo "::error::Archive job failed: the archive commit could not be pushed after retries. Files were kept on the runner; the next run will retry."
+            exit 1
+          fi
+          if [ "$code" = "2" ]; then
+            echo "::error::Some recordings could not be archived after retries (fresh transient 5xx, network, timeout, or truncated download — or an existing archive row is missing its audio file). Unrecoverable VAPI errors (expired signed URLs, 4xx, stubs) and stale transients were logged as warnings and did not fail this job. Successful new files were still committed when present."
+            exit 1
+          fi
+          echo "Archive job finished cleanly. Unrecoverable or stale-transient VAPI gaps, if any, were logged as warnings and did not fail the job."

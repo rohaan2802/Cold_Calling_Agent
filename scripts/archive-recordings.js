@@ -10,16 +10,20 @@
  *  - Non-MP3 downloads (e.g. VAPI's stereo WAV fallback) are transcoded to mono MP3 with ffmpeg;
  *    if ffmpeg is missing or fails, the ORIGINAL file is saved instead (audio is never lost).
  *  - manifest.json lists every audio file with size + sha256 (the workflow verifies it before push).
+ *  - Temp files are always cleaned up. Write/rename failures never replace a good archive file.
  *
  * Exit codes:
- *  0 = complete (unrecoverable VAPI 404/stubs/non-audio are skipped and do not fail the job)
- *  2 = a recoverable recording could not be saved (transient 5xx/network, or an archive row is missing audio)
- *  1 = fatal
+ *  0 = complete (unrecoverable VAPI stubs/4xx, expired calls, and stale transients are warnings only)
+ *  2 = a FRESH recoverable recording could not be saved (transient 5xx/network), or an archive row is missing audio
+ *  4 = VAPI API key missing or rejected (401/403)
+ *  1 = unexpected crash
  *
  * Failure reasons are always printed (id + HTTP/size/sniff/error). Signed URLs and tokens are never logged.
  *
  * Usage (from repo root):  node scripts/archive-recordings.js
  */
+
+"use strict";
 
 const fs = require("fs");
 const os = require("os");
@@ -38,11 +42,51 @@ const INDEX_FILE = path.join(ARCHIVE, "index.json");
 const DELETED_FILE = path.join(ARCHIVE, "deleted.json");
 const MANIFEST_FILE = path.join(ARCHIVE, "manifest.json");
 const STATUS_FILE = process.env.ARCHIVE_STATUS_FILE || path.join(os.tmpdir(), "archive-status.json");
+const RETRY_STATE_FILE =
+  process.env.ARCHIVE_RETRY_STATE_FILE || path.join(os.tmpdir(), "vantora-archive-retry-state.json");
 
 const MIN_AUDIO_BYTES = 1024;
 const MAX_AUDIO_BYTES = 200 * 1024 * 1024;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const AUDIO_NAME_RE = /^([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|demo-[a-z0-9-]{1,43})\.(mp3|wav|ogg|webm)$/i;
+
+const EXIT = { OK: 0, CRASH: 1, RECOVERABLE: 2, CONFIG: 4 };
+const TRANSIENT_4XX = new Set([408, 425, 429]);
+const HTTP_TIMEOUT_MS = Math.max(5000, Number(process.env.ARCHIVE_HTTP_TIMEOUT_MS || 25000) || 25000);
+const RETRY_AFTER_CAP_MS = Math.max(1000, Number(process.env.ARCHIVE_RETRY_AFTER_CAP_MS || 30000) || 30000);
+const DOWNLOAD_RETRIES = Math.max(1, Number(process.env.ARCHIVE_DOWNLOAD_RETRIES || 3) || 3);
+const TRANSIENT_MAX_RUNS = Math.max(2, Number(process.env.ARCHIVE_TRANSIENT_MAX_RUNS || 3) || 3);
+const TRANSIENT_STALE_MS = Math.max(1, Number(process.env.ARCHIVE_TRANSIENT_STALE_HOURS || 24) || 24) * 3600_000;
+const FAIL_WINDOW_MS = Math.max(1, Number(process.env.ARCHIVE_FAIL_WINDOW_HOURS || 48) || 48) * 3600_000;
+
+/** Test-only overrides (unset in production). */
+const hooks = {
+  downloadToTemp: null,
+  monoSignedUrl: null,
+  vapiGet: null,
+  sleep: null,
+  now: null,
+  retryStateDoc: null,
+};
+
+class ConfigError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ConfigError";
+    this.exitCode = EXIT.CONFIG;
+  }
+}
+
+function nowMs() {
+  return hooks.now ? hooks.now() : Date.now();
+}
+
+async function sleep(ms) {
+  const wait = Math.max(0, Number(ms) || 0);
+  if (hooks.sleep) return hooks.sleep(wait);
+  if (!wait) return;
+  return new Promise((r) => setTimeout(r, wait));
+}
 
 function loadEnvFile(file) {
   const env = {};
@@ -62,7 +106,7 @@ function getApiKey() {
   const web = loadEnvFile(path.join(WEB, ".env.local"));
   const key = process.env.VAPI_API_KEY || web.VAPI_API_KEY || root.VAPI_API_KEY;
   if (!key || key.includes("your_")) {
-    throw new Error("VAPI_API_KEY missing. Put it in root .env or web/.env.local (never commit it).");
+    throw new ConfigError("VAPI_API_KEY is missing. Set the GitHub secret (or web/.env.local locally). Never commit it.");
   }
   return key.trim();
 }
@@ -90,40 +134,23 @@ function readIndex() {
 }
 
 function writeFileAtomic(file, content) {
-  const tmp = `${file}.tmp-${process.pid}`;
-  fs.writeFileSync(tmp, content);
-  fs.renameSync(tmp, file);
+  const tmp = `${file}.tmp-${process.pid}-${crypto.randomBytes(4).toString("hex")}`;
+  try {
+    fs.writeFileSync(tmp, content);
+    fs.renameSync(tmp, file);
+  } catch (err) {
+    try {
+      fs.rmSync(tmp, { force: true });
+    } catch {
+      /* ignore */
+    }
+    const code = err && err.code ? err.code : "write error";
+    throw new Error(`failed to write ${path.basename(file)} (${code})`);
+  }
 }
-
-const HTTP_TIMEOUT_MS = Math.max(5000, Number(process.env.ARCHIVE_HTTP_TIMEOUT_MS || 25000) || 25000);
 
 function armTimeout(req, label) {
   req.setTimeout(HTTP_TIMEOUT_MS, () => req.destroy(new Error(`${label} timeout after ${HTTP_TIMEOUT_MS}ms`)));
-}
-
-function vapiGet(apiKey, urlPath) {
-  return new Promise((resolve, reject) => {
-    const req = https.request(
-      { hostname: "api.vapi.ai", path: urlPath, method: "GET", headers: { Authorization: `Bearer ${apiKey}` } },
-      (res) => {
-        const chunks = [];
-        res.on("data", (c) => chunks.push(c));
-        res.on("end", () => {
-          const body = Buffer.concat(chunks).toString("utf8");
-          let data = null;
-          try {
-            data = body ? JSON.parse(body) : null;
-          } catch {
-            data = body;
-          }
-          resolve({ status: res.statusCode || 500, data });
-        });
-      }
-    );
-    armTimeout(req, "VAPI GET");
-    req.on("error", reject);
-    req.end();
-  });
 }
 
 /** Real audio? (ID3 / MPEG frame sync / RIFF-WAVE / OggS / EBML) */
@@ -162,7 +189,6 @@ function inspectAudio(file) {
     let kind = sniffAudio(head);
     let sniffed = kind || describeHead(head);
     if (kind === "mp3" && head.slice(0, 3).toString("latin1") === "ID3") {
-      // ID3 tag size (syncsafe) — the audio must actually follow the tag
       const tagSize = ((head[6] & 0x7f) << 21) | ((head[7] & 0x7f) << 14) | ((head[8] & 0x7f) << 7) | (head[9] & 0x7f);
       if (st.size - (10 + tagSize) < MIN_AUDIO_BYTES) {
         kind = null;
@@ -187,22 +213,58 @@ function sanitizeReason(s) {
     .slice(0, 400);
 }
 
-/** One attempt/error string → unrecoverable (404/410/stub/non-audio) or transient (5xx/network/timeout). */
+function sanitizeStack(err) {
+  const stack = err && err.stack ? String(err.stack) : String(err || "");
+  return sanitizeReason(stack).slice(0, 1500);
+}
+
+/** 408/425/429 and 5xx are transient; other 4xx are unrecoverable. */
+function classifyHttpStatus(status) {
+  const code = Number(status);
+  if (!Number.isInteger(code) || code < 100) return null;
+  if (TRANSIENT_4XX.has(code) || code >= 500) return "transient";
+  if (code >= 400 && code < 500) return "unrecoverable";
+  return null;
+}
+
+function isTransientNetwork(msg) {
+  return /ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|ECONNREFUSED|EPIPE|EHOSTUNREACH|ENETUNREACH|socket hang up|network timeout|timeout after|download aborted|EPROTO|ECONNABORTED|CERT_|UNABLE_TO_VERIFY|SSL routines|TLS|handshake|DECRYPTION_FAILED/i.test(
+    String(msg || "")
+  );
+}
+
+function parseRetryAfter(header, capMs) {
+  const cap = capMs == null ? RETRY_AFTER_CAP_MS : capMs;
+  if (header == null || header === "") return 0;
+  const s = String(header).trim();
+  if (/^\d+$/.test(s)) return Math.min(Number(s) * 1000, cap);
+  const t = Date.parse(s);
+  if (!Number.isFinite(t)) return 0;
+  return Math.min(Math.max(0, t - nowMs()), cap);
+}
+
+/** One attempt/error string → unrecoverable or transient. */
 function classifyOne(reason) {
   const msg = String(reason || "");
-  if (/\bHTTP 404\b|\bHTTP 410\b/i.test(msg)) return "unrecoverable";
-  const m = msg.match(/not valid audio \((\d+) bytes(?:, sniffed=([a-z0-9-]+))?\)/i);
-  if (m) {
-    const size = Number(m[1]);
-    const sniffed = (m[2] || "").toLowerCase();
-    // Any inspect rejection (tiny stub, ID3-only, html/json/xml, unknown bytes) is unrecoverable
-    return "unrecoverable";
-  }
+  if (/too many redirects/i.test(msg)) return "unrecoverable";
+  if (/recording too large|refusing non-https/i.test(msg)) return "unrecoverable";
   if (/not valid audio/i.test(msg)) return "unrecoverable";
+  const http = msg.match(/\bHTTP\s+(\d{3})\b/i);
+  if (http) {
+    const c = classifyHttpStatus(Number(http[1]));
+    if (c) return c;
+  }
+  if (/short download|truncated/i.test(msg)) return "transient";
+  if (isTransientNetwork(msg)) return "transient";
+  if (/ENOSPC|EACCES|EPERM|EROFS|failed to save recording|failed to write/i.test(msg)) return "transient";
   return "transient";
 }
 
-/** Combined "mono: …; artifact: …" reason: transient wins if any attempt looked recoverable. */
+/**
+ * Combined "mono: …; artifact: …" reason.
+ * Transient only if at least one URL showed a genuinely transient error.
+ * A stub or unrecoverable 4xx is never flipped to transient by another 4xx.
+ */
 function classifyDownloadError(reason) {
   const list = String(reason || "")
     .split(/;\s*(?=mono:|artifact:)/)
@@ -213,7 +275,7 @@ function classifyDownloadError(reason) {
   return "unrecoverable";
 }
 
-/** After intra-run retries, 404/stub/non-audio must not fail the job. Mutates `failures`. */
+/** After intra-run retries: move unrecoverable ids out of `failures`. Mutates `failures`. */
 function settleFailures(failures) {
   const unrecoverable = new Map();
   for (const [id, reason] of [...failures.entries()]) {
@@ -225,14 +287,106 @@ function settleFailures(failures) {
   return unrecoverable;
 }
 
-/** Test-only overrides (unset in production). */
-const hooks = { downloadToTemp: null, monoSignedUrl: null };
+function loadRetryState() {
+  if (hooks.retryStateDoc) return hooks.retryStateDoc;
+  const raw = readJson(RETRY_STATE_FILE, { ids: {} });
+  const ids = raw && raw.ids && typeof raw.ids === "object" ? raw.ids : {};
+  return { ids };
+}
 
-function logIdReasons(title, map, asError) {
-  const log = asError ? console.error.bind(console) : console.log.bind(console);
+function saveRetryState(doc) {
+  if (hooks.retryStateDoc) {
+    hooks.retryStateDoc = doc;
+    return;
+  }
+  try {
+    writeFileAtomic(RETRY_STATE_FILE, JSON.stringify({ updatedAt: new Date(nowMs()).toISOString(), ids: doc.ids || {} }, null, 2) + "\n");
+  } catch (err) {
+    console.warn(`Could not persist retry state: ${sanitizeReason(err.message || err)}`);
+  }
+}
+
+/**
+ * If the same id has been transient for N runs or more than 24h, downgrade to a warning
+ * so it cannot fail the job forever. Still retried until the 48h expired window.
+ */
+function applyStaleTransients(failures) {
+  const stale = new Map();
+  const state = loadRetryState();
+  if (!state.ids) state.ids = {};
+  const t = nowMs();
+  const seen = new Set(failures.keys());
+  for (const [id, reason] of [...failures.entries()]) {
+    const prev = state.ids[id] || {};
+    const firstSeenAt = prev.firstSeenAt || new Date(t).toISOString();
+    const firstMs = Date.parse(firstSeenAt);
+    const runs = (Number(prev.runs) || 0) + 1;
+    state.ids[id] = { firstSeenAt, lastSeenAt: new Date(t).toISOString(), runs, reason: sanitizeReason(reason) };
+    const aged = Number.isFinite(firstMs) && t - firstMs >= TRANSIENT_STALE_MS;
+    if (runs >= TRANSIENT_MAX_RUNS || aged) {
+      const why = runs >= TRANSIENT_MAX_RUNS ? `${runs} runs` : "24h";
+      stale.set(id, `${sanitizeReason(reason)} (downgraded to warning after ${why}; will keep retrying)`);
+      failures.delete(id);
+    }
+  }
+  for (const id of Object.keys(state.ids)) {
+    if (!seen.has(id) && !stale.has(id)) delete state.ids[id];
+  }
+  saveRetryState(state);
+  return stale;
+}
+
+function clearRetryStateIds(ids) {
+  const state = loadRetryState();
+  if (!state.ids) return;
+  let changed = false;
+  for (const id of ids) {
+    if (state.ids[id]) {
+      delete state.ids[id];
+      changed = true;
+    }
+  }
+  if (changed) saveRetryState(state);
+}
+
+function logLine(kind, msg) {
+  const s = sanitizeReason(msg);
+  if (process.env.GITHUB_ACTIONS) {
+    if (kind === "error") console.log(`::error::${s}`);
+    else if (kind === "warning") console.log(`::warning::${s}`);
+    else console.log(s);
+  } else if (kind === "error") {
+    console.error(s);
+  } else if (kind === "warning") {
+    console.warn(s);
+  } else {
+    console.log(s);
+  }
+}
+
+function logIdReasons(title, map, kind) {
   if (!map.size) return;
-  log(`${title}: ${map.size}`);
-  for (const [id, reason] of map) log(`  ${id}: ${sanitizeReason(reason)}`);
+  logLine(kind === "error" ? "error" : kind === "warning" ? "warning" : "notice", `${title}: ${map.size}`);
+  for (const [id, reason] of map) logLine(kind === "error" ? "error" : kind === "warning" ? "warning" : "notice", `  ${id}: ${sanitizeReason(reason)}`);
+}
+
+async function withTransientRetries(fn, label) {
+  let last;
+  for (let i = 0; i < DOWNLOAD_RETRIES; i++) {
+    try {
+      return await fn(i);
+    } catch (err) {
+      if (err && (err.exitCode === EXIT.CONFIG || err.name === "ConfigError")) throw err;
+      last = err;
+      const reason = err && err.message ? err.message : String(err);
+      if (classifyOne(reason) !== "transient" || i === DOWNLOAD_RETRIES - 1) throw err;
+      const suggested = Number(err && err.retryAfterMs) || 0;
+      const wait = Math.min(suggested || Math.min(1000 * 2 ** i, RETRY_AFTER_CAP_MS), RETRY_AFTER_CAP_MS);
+      console.warn(`${label} transient (${sanitizeReason(reason)}); retry ${i + 1}/${DOWNLOAD_RETRIES - 1} in ${wait}ms`);
+      await sleep(wait);
+    }
+  }
+  throw last;
 }
 
 let tmpCounter = 0;
@@ -240,8 +394,12 @@ let tmpCounter = 0;
 let ffmpegChecked = null;
 function hasFfmpeg() {
   if (ffmpegChecked === null) {
-    const r = spawnSync("ffmpeg", ["-version"], { encoding: "utf8" });
-    ffmpegChecked = !r.error && r.status === 0;
+    try {
+      const r = spawnSync("ffmpeg", ["-version"], { encoding: "utf8", timeout: 15000 });
+      ffmpegChecked = !r.error && r.status === 0;
+    } catch {
+      ffmpegChecked = false;
+    }
     if (!ffmpegChecked) console.warn("ffmpeg not available — non-MP3 recordings are saved as downloaded.");
   }
   return ffmpegChecked;
@@ -256,29 +414,58 @@ function transcodeToMp3(src, dest) {
       ["-y", "-loglevel", "error", "-i", src, "-vn", "-ac", "1", "-ar", "24000", "-codec:a", "libmp3lame", "-b:a", "64k", "-f", "mp3", dest],
       { encoding: "utf8", timeout: 180000 }
     );
-    if (r.error || r.status !== 0) return false;
+    if (r.error || r.status !== 0) {
+      try {
+        fs.rmSync(dest, { force: true });
+      } catch {
+        /* ignore */
+      }
+      return false;
+    }
     const info = inspectAudio(dest);
-    return info.ok && info.kind === "mp3";
+    if (!(info.ok && info.kind === "mp3")) {
+      try {
+        fs.rmSync(dest, { force: true });
+      } catch {
+        /* ignore */
+      }
+      return false;
+    }
+    return true;
   } catch {
+    try {
+      fs.rmSync(dest, { force: true });
+    } catch {
+      /* ignore */
+    }
     return false;
   }
 }
 
-/** Download (no auth header — signed URLs only) to a unique temp file. Resolves temp path. */
-function downloadToTemp(url, id, redirects = 0) {
+/** Single download attempt (no auth header — signed URLs only). Resolves temp path. */
+function downloadToTempOnce(url, id, redirects) {
+  const hops = redirects || 0;
   return new Promise((resolve, reject) => {
     if (!/^https:\/\//i.test(url)) return reject(new Error("refusing non-https recording URL"));
-    if (redirects > 5) return reject(new Error("too many redirects"));
+    if (hops > 5) return reject(new Error("too many redirects"));
     const req = https.get(url, { headers: { "User-Agent": "vantora-archive/2.0" } }, (res) => {
       const status = res.statusCode || 500;
       if (status >= 300 && status < 400 && res.headers.location) {
         res.resume();
-        downloadToTemp(new URL(res.headers.location, url).toString(), id, redirects + 1).then(resolve, reject);
+        let next;
+        try {
+          next = new URL(res.headers.location, url).toString();
+        } catch {
+          return reject(new Error("too many redirects"));
+        }
+        downloadToTempOnce(next, id, hops + 1).then(resolve, reject);
         return;
       }
       if (status >= 400) {
         res.resume();
-        return reject(new Error(`download HTTP ${status}`));
+        const err = new Error(`download HTTP ${status}`);
+        err.retryAfterMs = parseRetryAfter(res.headers["retry-after"]);
+        return reject(err);
       }
       const declared = Number(res.headers["content-length"] || 0);
       if (declared > MAX_AUDIO_BYTES) {
@@ -302,7 +489,7 @@ function downloadToTemp(url, id, redirects = 0) {
       });
       res.on("error", fail);
       res.on("aborted", () => fail(new Error("download aborted")));
-      file.on("error", fail);
+      file.on("error", (err) => fail(new Error(`failed to save recording (${err.code || err.message || "write error"})`)));
       file.on("finish", () => {
         if (failed) return;
         if (declared && bytes !== declared) return fail(new Error(`short download ${bytes}/${declared}`));
@@ -315,8 +502,12 @@ function downloadToTemp(url, id, redirects = 0) {
   });
 }
 
-/** VAPI mono-recording → 302 to a signed URL; follow WITHOUT our API key. */
-function monoSignedUrl(apiKey, id) {
+/** Download with retries for truncated content, 408/425/429, 5xx, and network errors. */
+async function downloadToTemp(url, id) {
+  return withTransientRetries(() => downloadToTempOnce(url, id), `download ${id}`);
+}
+
+function monoSignedUrlOnce(apiKey, id) {
   return new Promise((resolve, reject) => {
     const req = https.request(
       {
@@ -329,13 +520,69 @@ function monoSignedUrl(apiKey, id) {
         res.resume();
         const status = res.statusCode || 500;
         if (status >= 300 && status < 400 && res.headers.location) return resolve(res.headers.location);
-        reject(new Error(`mono-recording HTTP ${status}`));
+        const err = new Error(`mono-recording HTTP ${status}`);
+        err.retryAfterMs = parseRetryAfter(res.headers["retry-after"]);
+        reject(err);
       }
     );
     armTimeout(req, "mono-recording");
     req.on("error", reject);
     req.end();
   });
+}
+
+async function monoSignedUrl(apiKey, id) {
+  return withTransientRetries(() => monoSignedUrlOnce(apiKey, id), `mono-recording ${id}`);
+}
+
+function vapiGetOnce(apiKey, urlPath) {
+  return new Promise((resolve, reject) => {
+    const req = https.request(
+      { hostname: "api.vapi.ai", path: urlPath, method: "GET", headers: { Authorization: `Bearer ${apiKey}` } },
+      (res) => {
+        const chunks = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          const status = res.statusCode || 500;
+          if (status === 401 || status === 403) {
+            return reject(
+              new ConfigError(
+                `VAPI API key was rejected (HTTP ${status}). Check the VAPI_API_KEY GitHub secret (or web/.env.local locally).`
+              )
+            );
+          }
+          const body = Buffer.concat(chunks).toString("utf8");
+          let data = null;
+          let malformed = false;
+          if (body) {
+            try {
+              data = JSON.parse(body);
+            } catch {
+              malformed = true;
+              data = null;
+            }
+          }
+          const errRetry = new Error(`VAPI GET HTTP ${status}`);
+          errRetry.retryAfterMs = parseRetryAfter(res.headers["retry-after"]);
+          if (malformed && status < 400) {
+            errRetry.message = "VAPI GET malformed JSON";
+            errRetry.malformed = true;
+            return reject(errRetry);
+          }
+          if (status >= 400) return reject(errRetry);
+          resolve({ status, data, malformed: false });
+        });
+      }
+    );
+    armTimeout(req, "VAPI GET");
+    req.on("error", reject);
+    req.end();
+  });
+}
+
+async function vapiGet(apiKey, urlPath) {
+  if (hooks.vapiGet) return hooks.vapiGet(apiKey, urlPath);
+  return withTransientRetries(() => vapiGetOnce(apiKey, urlPath), "VAPI GET");
 }
 
 function recordingCandidates(call) {
@@ -369,6 +616,24 @@ function rowHasAudio(row) {
   return Boolean(p) && inspectAudio(p).ok;
 }
 
+function replaceAudioFile(tmp, dest) {
+  try {
+    fs.renameSync(tmp, dest);
+    return;
+  } catch (err) {
+    if (err && (err.code === "EEXIST" || process.platform === "win32")) {
+      try {
+        fs.rmSync(dest, { force: true });
+        fs.renameSync(tmp, dest);
+        return;
+      } catch (err2) {
+        throw new Error(`failed to save recording (${err2.code || "write error"})`);
+      }
+    }
+    throw new Error(`failed to save recording (${(err && err.code) || "write error"})`);
+  }
+}
+
 /** Download + verify + atomic rename. Returns { ext } or throws. */
 async function fetchAudio(apiKey, call) {
   const attempts = [];
@@ -383,37 +648,66 @@ async function fetchAudio(apiKey, call) {
 
   for (const { label, url } of attempts) {
     let tmp = null;
+    let conv = null;
     try {
       const getDl = hooks.downloadToTemp || downloadToTemp;
       tmp = await getDl(url, call.id);
       let info = inspectAudio(tmp);
       if (!info.ok) throw new Error(`not valid audio (${info.size} bytes, sniffed=${info.sniffed || "none"})`);
       if (info.kind !== "mp3") {
-        // Prefer MP3 everywhere; keep the original if the transcode is unavailable or fails
-        const conv = path.join(AUDIO_DIR, `.${call.id}.part-${process.pid}-${++tmpCounter}-conv`);
+        conv = path.join(AUDIO_DIR, `.${call.id}.part-${process.pid}-${++tmpCounter}-conv`);
         if (transcodeToMp3(tmp, conv)) {
-          fs.rmSync(tmp, { force: true });
+          try {
+            fs.rmSync(tmp, { force: true });
+          } catch {
+            /* ignore */
+          }
           tmp = conv;
-          info = inspectAudio(conv);
+          conv = null;
+          info = inspectAudio(tmp);
           console.log(`Transcoded ${call.id} to MP3`);
         } else {
-          fs.rmSync(conv, { force: true });
+          try {
+            fs.rmSync(conv, { force: true });
+          } catch {
+            /* ignore */
+          }
+          conv = null;
           console.warn(`Could not transcode ${call.id} (${info.kind}) to MP3 — saving the original.`);
         }
       }
       const dest = path.join(AUDIO_DIR, `${call.id}.${info.kind}`);
-      // Remove other-extension copies so there is exactly one file per id
+      replaceAudioFile(tmp, dest);
+      tmp = null;
+      // Only remove other-extension copies after a successful save
       for (const ext of ["mp3", "wav", "ogg", "webm"]) {
         const other = path.join(AUDIO_DIR, `${call.id}.${ext}`);
-        if (other !== dest) fs.rmSync(other, { force: true });
+        if (other !== dest) {
+          try {
+            fs.rmSync(other, { force: true });
+          } catch {
+            /* ignore */
+          }
+        }
       }
-      fs.renameSync(tmp, dest);
-      tmp = null;
       return { ext: info.kind, size: info.size };
     } catch (err) {
       errors.push(`${label}: ${sanitizeReason(err.message || err)}`);
     } finally {
-      if (tmp) fs.rmSync(tmp, { force: true });
+      if (tmp) {
+        try {
+          fs.rmSync(tmp, { force: true });
+        } catch {
+          /* ignore */
+        }
+      }
+      if (conv) {
+        try {
+          fs.rmSync(conv, { force: true });
+        } catch {
+          /* ignore */
+        }
+      }
     }
   }
   throw new Error(errors.join("; ") || "no recording URL");
@@ -443,9 +737,7 @@ function buildRow(call, ext, prev) {
   };
 }
 
-/** Failures on calls older than this are "expired on VAPI", not a workflow failure. */
-const FAIL_WINDOW_MS = Math.max(1, Number(process.env.ARCHIVE_FAIL_WINDOW_HOURS || 48) || 48) * 3600_000;
-const expired = new Map(); // id → reason; older than FAIL_WINDOW_MS, not a job failure
+const expired = new Map();
 
 const RETENTION_DAYS = Math.max(1, Number(process.env.ARCHIVE_RETENTION_DAYS || 16) || 16);
 const HARD_MAX_PAGES = 50;
@@ -453,19 +745,35 @@ const HARD_MAX_PAGES = 50;
 /** Page until older than VAPI retention (~16 days) or HARD_MAX_PAGES — no silent 10-page cap. */
 async function fetchAllCalls(apiKey) {
   const maxPages = Math.min(HARD_MAX_PAGES, Math.max(1, Number(process.env.ARCHIVE_MAX_PAGES || HARD_MAX_PAGES) || HARD_MAX_PAGES));
-  const cutoff = Date.now() - RETENTION_DAYS * 86400_000;
+  const cutoff = nowMs() - RETENTION_DAYS * 86400_000;
   const all = [];
   let createdAtLt;
   let truncated = false;
   for (let page = 0; page < maxPages; page++) {
     let qs = "limit=100";
     if (createdAtLt) qs += `&createdAtLt=${encodeURIComponent(createdAtLt)}`;
-    const { status, data } = await vapiGet(apiKey, `/call?${qs}`);
-    if (status >= 400) throw new Error(`VAPI list failed: HTTP ${status}`);
-    const raw = Array.isArray(data) ? data : data?.results || [];
+    let result;
+    try {
+      result = await vapiGet(apiKey, `/call?${qs}`);
+    } catch (err) {
+      if (err && (err.exitCode === EXIT.CONFIG || err.name === "ConfigError")) throw err;
+      if (page > 0 && all.length) {
+        console.warn(`VAPI list page ${page + 1} failed (${sanitizeReason(err.message || err)}); using ${all.length} call(s) already fetched.`);
+        truncated = true;
+        break;
+      }
+      throw err;
+    }
+    if (result && result.malformed) {
+      console.warn(`VAPI list page ${page + 1} returned malformed JSON; stopping pagination.`);
+      truncated = true;
+      break;
+    }
+    const data = result && result.data;
+    const raw = Array.isArray(data) ? data : data && Array.isArray(data.results) ? data.results : [];
     if (!raw.length) break;
     all.push(...raw);
-    const oldest = raw[raw.length - 1]?.createdAt;
+    const oldest = raw[raw.length - 1] && raw[raw.length - 1].createdAt;
     if (raw.length < 100 || !oldest || new Date(oldest).getTime() < cutoff) break;
     createdAtLt = oldest;
     if (page === maxPages - 1) truncated = true;
@@ -475,11 +783,16 @@ async function fetchAllCalls(apiKey) {
 
 function cleanupAudioDir(byId, deletedIds) {
   let removed = 0;
+  if (!fs.existsSync(AUDIO_DIR)) return 0;
   for (const name of fs.readdirSync(AUDIO_DIR)) {
     const full = path.join(AUDIO_DIR, name);
     if (name.startsWith(".") && name.includes(".part-")) {
-      fs.rmSync(full, { force: true });
-      removed++;
+      try {
+        fs.rmSync(full, { force: true });
+        removed++;
+      } catch {
+        /* ignore */
+      }
       continue;
     }
     const m = AUDIO_NAME_RE.exec(name);
@@ -488,10 +801,13 @@ function cleanupAudioDir(byId, deletedIds) {
     const row = byId.get(id);
     const stub = !inspectAudio(full).ok;
     const tombstoned = deletedIds.has(id);
-    // Orphans are kept only when they are valid audio (so a later index fix can reuse them)
     if (tombstoned || (stub && !isPermanentDemo(id, row))) {
-      fs.rmSync(full, { force: true });
-      removed++;
+      try {
+        fs.rmSync(full, { force: true });
+        removed++;
+      } catch {
+        /* ignore */
+      }
     }
   }
   return removed;
@@ -508,14 +824,31 @@ function migrateRowsToMp3(byId, deletedIds) {
     const dest = path.join(AUDIO_DIR, `${base}.mp3`);
     const conv = path.join(AUDIO_DIR, `.${base}.part-${process.pid}-${++tmpCounter}-mig`);
     if (!transcodeToMp3(src, conv)) {
-      fs.rmSync(conv, { force: true });
+      try {
+        fs.rmSync(conv, { force: true });
+      } catch {
+        /* ignore */
+      }
       continue;
     }
-    fs.renameSync(conv, dest);
-    fs.rmSync(src, { force: true });
-    byId.set(id, { ...row, recordingFile: `audio/${base}.mp3` });
-    migrated += 1;
-    console.log(`Migrated ${id} to MP3`);
+    try {
+      replaceAudioFile(conv, dest);
+      try {
+        fs.rmSync(src, { force: true });
+      } catch {
+        /* ignore */
+      }
+      byId.set(id, { ...row, recordingFile: `audio/${base}.mp3` });
+      migrated += 1;
+      console.log(`Migrated ${id} to MP3`);
+    } catch (err) {
+      try {
+        fs.rmSync(conv, { force: true });
+      } catch {
+        /* ignore */
+      }
+      console.warn(`Could not migrate ${id} to MP3: ${sanitizeReason(err.message || err)}`);
+    }
   }
   return migrated;
 }
@@ -535,10 +868,6 @@ function writeManifest() {
   return files;
 }
 
-function sleep(ms) {
-  return new Promise((r) => setTimeout(r, ms));
-}
-
 function parseRetryWaits() {
   return (process.env.ARCHIVE_RETRY_WAITS || "")
     .split(",")
@@ -549,7 +878,7 @@ function parseRetryWaits() {
 
 async function syncOnce(apiKey, byId, deletedIds, fast, failures) {
   const { calls: live, truncated } = await fetchAllCalls(apiKey);
-  console.log(`VAPI returned ${live.length} call(s)${truncated ? " (page cap hit — older calls not scanned)" : ""}.`);
+  console.log(`VAPI returned ${live.length} call(s)${truncated ? " (pagination stopped early — older calls not scanned)" : ""}.`);
   let added = 0;
   let repaired = 0;
   let pendingRecording = 0;
@@ -573,7 +902,7 @@ async function syncOnce(apiKey, byId, deletedIds, fast, failures) {
       }
       continue;
     }
-    if (call.status !== "ended") continue; // still in progress
+    if (call.status !== "ended") continue;
     if (!hasRecording(call)) {
       pendingRecording += 1;
       continue;
@@ -589,8 +918,7 @@ async function syncOnce(apiKey, byId, deletedIds, fast, failures) {
     } catch (err) {
       const reason = sanitizeReason(err.message || err);
       const endedMs = new Date(call.endedAt || call.updatedAt || call.createdAt || 0).getTime();
-      if (Date.now() - endedMs > FAIL_WINDOW_MS) {
-        // Older than the retry window — nothing useful left to recover this run
+      if (Number.isFinite(endedMs) && nowMs() - endedMs > FAIL_WINDOW_MS) {
         expired.set(call.id, reason);
         failures.delete(call.id);
       } else {
@@ -627,9 +955,11 @@ async function main() {
     repaired += round.repaired;
   }
 
-  // After intra-run retries: 404 / empty stub / non-audio are unrecoverable (job stays green).
-  // Transient 5xx / network / timeout stay in `failures` and fail the job (exit 2) within the 48h window.
+  // After intra-run retries: unrecoverable 4xx/stubs do not fail the job.
+  // Fresh transient 5xx/network stay in `failures` (exit 2). Stale transients become warnings.
   const unrecoverable = settleFailures(failures);
+  const staleTransient = applyStaleTransients(failures);
+  clearRetryStateIds([...unrecoverable.keys(), ...expired.keys(), ...byId.keys()].filter((id) => !failures.has(id) && !staleTransient.has(id)));
 
   migrateRowsToMp3(byId, deletedIds);
   const removedFiles = cleanupAudioDir(byId, deletedIds);
@@ -646,7 +976,6 @@ async function main() {
   }
   const manifest = writeManifest();
 
-  // Every non-demo row must have verified audio
   const missingAudio = calls.filter((c) => !isPermanentDemo(c.id, c) && !rowHasAudio(c)).map((c) => c.id);
   const status = {
     finishedAt: new Date().toISOString(),
@@ -657,11 +986,13 @@ async function main() {
     audioFiles: manifest.length,
     missingAudio,
     downloadFailures: [...failures.entries()].map(([id, reason]) => ({ id, reason: sanitizeReason(reason) })),
+    staleTransient: [...staleTransient.entries()].map(([id, reason]) => ({ id, reason: sanitizeReason(reason) })),
     expiredOnVapi: [...expired.keys()],
     unrecoverableOnVapi: [...unrecoverable.keys()],
     unrecoverableDetails: [...unrecoverable.entries()].map(([id, reason]) => ({ id, reason: sanitizeReason(reason) })),
     pendingRecording: round.pendingRecording,
     scanTruncated: round.truncated,
+    exitCode: missingAudio.length || failures.size ? EXIT.RECOVERABLE : EXIT.OK,
   };
   try {
     fs.writeFileSync(STATUS_FILE, JSON.stringify(status, null, 2));
@@ -669,29 +1000,63 @@ async function main() {
     /* optional */
   }
   console.log(`\nDone. added=${added} repaired=${repaired} removedFiles=${removedFiles} rows=${calls.length} audio=${manifest.length}`);
-  if (missingAudio.length) console.error(`Rows without audio (existing archive row is missing its file): ${missingAudio.join(", ")}`);
-  logIdReasons("Expired on VAPI (older than the retry window; cannot be recovered; job stays green)", expired, false);
-  logIdReasons("Unrecoverable on VAPI after retries (HTTP 404/410, empty/tiny stub, or non-audio; job stays green)", unrecoverable, false);
-  logIdReasons("Recoverable download failures (transient 5xx/network/timeout; will fail the job and retry later)", failures, true);
-  // Exit 2 only for transient/recoverable failures or a broken existing archive row — not for 404/stubs.
-  process.exitCode = missingAudio.length || failures.size ? 2 : 0;
+  if (missingAudio.length) logLine("error", `Rows without audio (existing archive row is missing its file): ${missingAudio.join(", ")}`);
+  logIdReasons("Expired on VAPI (older than the 48h retry window; cannot be recovered; job stays green)", expired, "warning");
+  logIdReasons("Unrecoverable on VAPI after retries (stub, non-audio, or 4xx except 408/425/429; job stays green)", unrecoverable, "warning");
+  logIdReasons("Stale transient failures (same id for 3 runs or 24h; warning only, will keep retrying until 48h)", staleTransient, "warning");
+  logIdReasons("Fresh recoverable download failures (transient 5xx/network/timeout; will fail the job and retry later)", failures, "error");
+  process.exitCode = missingAudio.length || failures.size ? EXIT.RECOVERABLE : EXIT.OK;
+}
+
+async function run() {
+  try {
+    await main();
+  } catch (err) {
+    const code = err && err.exitCode ? err.exitCode : EXIT.CRASH;
+    const msg = sanitizeReason(err && err.message ? err.message : err);
+    try {
+      const prev = readJson(STATUS_FILE, {});
+      fs.writeFileSync(
+        STATUS_FILE,
+        JSON.stringify({ ...prev, finishedAt: new Date().toISOString(), fatal: msg, exitCode: code }, null, 2)
+      );
+    } catch {
+      /* optional */
+    }
+    if (code === EXIT.CONFIG) {
+      logLine("error", `VAPI configuration error: ${msg}`);
+    } else {
+      logLine("error", `Unexpected archive error: ${msg}`);
+      const stack = sanitizeStack(err);
+      if (stack) console.error(stack);
+    }
+    process.exit(code);
+  }
 }
 
 if (require.main === module) {
-  main().catch((err) => {
-    console.error(sanitizeReason(err.message || err));
-    process.exit(1);
-  });
+  run();
 }
 
 module.exports = {
   MIN_AUDIO_BYTES,
+  EXIT,
+  TRANSIENT_MAX_RUNS,
+  TRANSIENT_STALE_MS,
   sniffAudio,
   describeHead,
   inspectAudio,
   sanitizeReason,
+  sanitizeStack,
+  classifyHttpStatus,
+  classifyOne,
   classifyDownloadError,
+  parseRetryAfter,
   settleFailures,
+  applyStaleTransients,
+  withTransientRetries,
   fetchAudio,
+  ConfigError,
   hooks,
+  main,
 };
