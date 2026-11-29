@@ -1,6 +1,22 @@
 {
-  "updatedAt": "2026-11-29T21:48:07.681Z",
+  "updatedAt": "2026-11-29T21:51:09.445Z",
   "calls": [
+    {
+      "id": "01a22948-539f-7005-93e4-7ab395179af4",
+      "type": "webCall",
+      "status": "ended",
+      "endedReason": "customer-ended-call",
+      "startedAt": "2026-11-29T21:48:55.883Z",
+      "endedAt": "2026-11-29T21:49:28.224Z",
+      "createdAt": "2026-11-29T21:48:55.583Z",
+      "cost": 0.0373,
+      "assistantId": "29ef7ba6-0642-442f-bb6e-8798734fd7a6",
+      "transcript": "Alex: Hey. Alex from Ventura. We help teams stop drowning in follow ups. Got a quick 30 seconds?\nProspect: I'm busy right now. Call back later.\nAlex: Got it. I hear you're swamped. When would be a good time for a quick 15 minute chat? I can lock it in for you.\nProspect: No. No. Goodbye.\nAlex: Got it. For your time.\n",
+      "summary": "",
+      "recordingFile": "audio/01a22948-539f-7005-93e4-7ab395179af4.mp3",
+      "archivedAt": "2026-11-29T21:49:57.413Z",
+      "source": "vapi-sync"
+    },
     {
       "id": "01a228f4-9dc7-7002-abf6-e947359c72a5",
       "type": "webCall",
