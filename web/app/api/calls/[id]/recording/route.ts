@@ -136,7 +136,15 @@ export async function GET(req: Request, { params }: Params) {
           });
           const ct = signed.headers.get("content-type") || "";
           const len = Number(signed.headers.get("content-length") || 0);
-          if ((signed.ok || signed.status === 206) && signed.body && !/xml|json|html/.test(ct) && (len === 0 || len >= 64)) {
+          // A ranged 206 has a tiny Content-Length (e.g. the player's bytes=0-1 probe).
+          // Use the Content-Range total so real recordings still pass the stub floor.
+          const totalMatch = /\/(\d+)\s*$/.exec(signed.headers.get("content-range") || "");
+          const total = totalMatch ? Number(totalMatch[1]) : len;
+          const sizeOk =
+            signed.status === 206
+              ? !totalMatch || total === 0 || total >= 64
+              : len === 0 || len >= 64;
+          if ((signed.ok || signed.status === 206) && signed.body && !/xml|json|html/.test(ct) && sizeOk) {
             return passThrough(signed, "audio/mpeg", {
               "x-recording-source": "vapi",
               ...(wantDownload ? { "content-disposition": `attachment; filename="${downloadName(id, "mp3")}"` } : {}),
