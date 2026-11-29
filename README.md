@@ -7,7 +7,7 @@
 [![Next.js](https://img.shields.io/badge/Next.js-15-black?style=for-the-badge&logo=nextdotjs&logoColor=white)](https://github.com/rohaan2802/Cold_Calling_Agent/tree/main/web)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](https://github.com/rohaan2802/Cold_Calling_Agent/tree/main/web)
 [![VAPI](https://img.shields.io/badge/Voice-VAPI-0f766e?style=for-the-badge)](https://github.com/rohaan2802/Cold_Calling_Agent)
-[![Groq](https://img.shields.io/badge/LLM-Groq%20Llama%203.3-f55036?style=for-the-badge)](https://github.com/rohaan2802/Cold_Calling_Agent)
+[![Groq](https://img.shields.io/badge/LLM-Groq%20GPT--OSS%20120B-f55036?style=for-the-badge)](https://github.com/rohaan2802/Cold_Calling_Agent)
 [![Deepgram](https://img.shields.io/badge/STT-Deepgram%20Nova--3-13ef93?style=for-the-badge&logoColor=black)](https://github.com/rohaan2802/Cold_Calling_Agent)
 [![Vercel](https://img.shields.io/badge/Deploy-Vercel-000?style=for-the-badge&logo=vercel)](https://web-rouge-xi-23.vercel.app)
 [![GitHub Actions](https://img.shields.io/badge/CI-Archive%20Workflow-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)](https://github.com/rohaan2802/Cold_Calling_Agent/tree/main/.github/workflows)
@@ -133,7 +133,7 @@ Related docs:
 | UI / API | Next.js 16 (App Router) + TypeScript | Single deployable product on Vercel |
 | Voice orchestration | VAPI | Web + phone assistants, webhooks |
 | STT | Deepgram Nova-3 | Low-latency transcription |
-| LLM | Groq Llama 3.3 | Fast replies for natural conversation |
+| LLM | Groq GPT-OSS 120B | Fast replies for natural conversation |
 | TTS | VAPI Elliot V2 | Human-like English; Roman Urdu for UR mode |
 | Hosting | Vercel (product) + GitHub Pages (case study) | Split demo vs portfolio |
 | Archive | GitHub Actions + Contents API | Free permanence after VAPI expiry |
@@ -142,7 +142,7 @@ Related docs:
 
 ## Architecture
 
-**Voice path:** Browser/Phone → VAPI → Deepgram STT → Groq Llama 3.3 → Elliot TTS.
+**Voice path:** Browser/Phone → VAPI → Deepgram STT → Groq GPT-OSS 120B → Elliot TTS.
 
 **Ops path:** end-of-call webhook → GitHub Action → `web/public/call-archive/` → Vercel redeploy.
 
@@ -370,7 +370,7 @@ Windows one-click: double-click [`RUN.cmd`](RUN.cmd). For a local login, put the
 | | Detail |
 |--|--------|
 | **Inputs** | Browser mic or E.164 US phone, language choice, VAPI + Groq credentials |
-| **Methods** | VAPI orchestration · Deepgram Nova-3 · Groq Llama 3.3 · Elliot TTS V2 · Next.js 16 · GitHub Actions archive |
+| **Methods** | VAPI orchestration · Deepgram Nova-3 · Groq GPT-OSS 120B · Elliot TTS V2 · Next.js 16 · GitHub Actions archive |
 | **Saved outputs** | `web/public/call-archive/index.json` + audio · History rows · optional CSV |
 | **Verification** | `npm run build` · live Call Agent · History refresh · archive Pull when tokens configured |
 

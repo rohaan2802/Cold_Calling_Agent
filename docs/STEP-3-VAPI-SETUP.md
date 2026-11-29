@@ -79,7 +79,7 @@ The script saves `VAPI_ASSISTANT_ID` into `.env` automatically.
 | Setting | Value |
 |---------|-------|
 | Agent name | Alex (FlowSync sales rep) |
-| AI model | Groq Llama 3.3 70B (free via your key) |
+| AI model | Groq GPT-OSS 120B (via your Groq key) |
 | Voice | VAPI Elliot v2 (built-in, low cost) |
 | Recording | ON — saved after every call |
 | Transcript | ON — full conversation text |

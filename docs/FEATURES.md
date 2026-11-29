@@ -4,7 +4,7 @@
 
 - Start a live voice session in the browser (microphone) without placing a phone call.
 - Choose **English** or **Urdu** before the call; language stays locked for the whole session.
-- Groq Llama 3.3 + Deepgram Nova-3 + Elliot TTS V2 via VAPI (`TalkToAgent.tsx` + `speechConfig.ts`).
+- Groq GPT-OSS 120B + Deepgram Nova-3 + Elliot TTS V2 via VAPI (`TalkToAgent.tsx` + `speechConfig.ts`).
 - Natural turn-taking (LiveKit-style endpointing on EN; softer plan on UR).
 - Urdu mute recovery: if Elliot stalls, a soft `say` rescue keeps the agent from freezing.
 

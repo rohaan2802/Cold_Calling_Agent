@@ -236,7 +236,7 @@ def fig02(c: Canvas):
         (200, 280, "Browser / Phone", "WebRTC · PSTN"),
         (440, 280, "VAPI", "orchestration"),
         (680, 280, "Deepgram STT", "nova-3"),
-        (920, 280, "Groq LLM", "llama-3.3-70b"),
+        (920, 280, "Groq LLM", "gpt-oss-120b"),
         (1160, 280, "Elliot TTS", "VAPI V2"),
     ]
     for i, (cx, cy, label, sub) in enumerate(boxes):

@@ -14,6 +14,7 @@ import {
   URDU_REPLY_NUDGE,
   URDU_SYSTEM_PROMPT,
 } from "@/lib/urduSystemPrompt";
+import { vapiGroqModel } from "@/lib/llmConfig";
 import {
   VOICE_SPEED,
   VOICE_VERSION,
@@ -405,13 +406,10 @@ export default function TalkToAgent() {
         endCallMessage: END_MSG.urdu,
         endCallPhrases: endCallPhrasesFor("ur"),
         variableValues: { preferredLanguage: "Urdu" },
-        model: {
-          provider: "groq",
-          model: "llama-3.3-70b-versatile",
+        model: vapiGroqModel({
           temperature: 0.4,
-          maxTokens: 160,
           messages: [{ role: "system", content: URDU_SYSTEM_PROMPT }],
-        },
+        }),
         voice: {
           provider: "vapi",
           voiceId: "Elliot",
@@ -428,13 +426,10 @@ export default function TalkToAgent() {
       endCallMessage: END_MSG.english,
       endCallPhrases: endCallPhrasesFor("en"),
       variableValues: { preferredLanguage: "English" },
-      model: {
-        provider: "groq",
-        model: "llama-3.3-70b-versatile",
+      model: vapiGroqModel({
         temperature: 0.65,
-        maxTokens: 160,
         messages: [{ role: "system", content: ENGLISH_SYSTEM_PROMPT }],
-      },
+      }),
       voice: {
         provider: "vapi",
         voiceId: "Elliot",

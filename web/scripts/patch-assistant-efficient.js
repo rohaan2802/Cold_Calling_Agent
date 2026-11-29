@@ -88,9 +88,9 @@ const body = {
   ],
   model: {
     provider: "groq",
-    model: "llama-3.3-70b-versatile",
+    model: "openai/gpt-oss-120b",
     temperature: 0.65,
-    maxTokens: 160,
+    maxTokens: 1024,
     messages: [{ role: "system", content: sys }],
   },
   voice: {

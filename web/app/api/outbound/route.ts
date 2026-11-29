@@ -5,6 +5,7 @@ import {
   userMsg,
   validateOutboundPhone,
 } from "@/lib/callErrors";
+import { vapiGroqModel } from "@/lib/llmConfig";
 import { speechCaptureOverrides, VOICE_SPEED, VOICE_VERSION } from "@/lib/speechConfig";
 import {
   ENGLISH_END_MESSAGE,
@@ -64,13 +65,10 @@ export async function POST(req: Request) {
           firstMessage: ENGLISH_FIRST_MESSAGE,
           endCallMessage: ENGLISH_END_MESSAGE,
           variableValues: { preferredLanguage: "English" },
-          model: {
-            provider: "groq",
-            model: "llama-3.3-70b-versatile",
-          temperature: 0.65,
-          maxTokens: 160,
-          messages: [{ role: "system", content: ENGLISH_SYSTEM_PROMPT }],
-          },
+          model: vapiGroqModel({
+            temperature: 0.65,
+            messages: [{ role: "system", content: ENGLISH_SYSTEM_PROMPT }],
+          }),
           voice: {
             provider: "vapi",
             voiceId: "Elliot",

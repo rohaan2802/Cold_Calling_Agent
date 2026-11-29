@@ -21,7 +21,7 @@ Browser mic / PSTN phone
         ▼
       VAPI  ──► Deepgram Nova-3 (STT)
         │
-        ├──► Groq Llama 3.3 (LLM, per-language overrides)
+        ├──► Groq GPT-OSS 120B (LLM, per-language overrides)
         │
         └──► Elliot TTS V2 (EN native; UR = Roman Urdu Latin)
 ```

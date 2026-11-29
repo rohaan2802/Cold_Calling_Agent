@@ -107,7 +107,7 @@ Once a language is locked for a call (**web Call Agent**, **outbound**, or **inb
 | Platform | Role | Links |
 |----------|------|-------|
 | **VAPI** | Voice orchestration, web calls, outbound, recordings, transcripts | [vapi.ai](https://vapi.ai) · [Dashboard](https://dashboard.vapi.ai) · [Docs](https://docs.vapi.ai) |
-| **Groq** | LLM (`llama-3.3-70b-versatile`) | [groq.com](https://groq.com) · [Console](https://console.groq.com) |
+| **Groq** | LLM (`openai/gpt-oss-120b`) | [groq.com](https://groq.com) · [Console](https://console.groq.com) |
 | **Deepgram** | Speech-to-text (via VAPI) | [deepgram.com](https://deepgram.com) · [Docs](https://developers.deepgram.com) |
 | **Vercel** | Live Next.js hosting | [vercel.com](https://vercel.com) |
 | **Next.js 15** | App UI + API routes | [nextjs.org](https://nextjs.org) |
@@ -261,7 +261,7 @@ An AI that **talks like a human sales rep** on a live call:
 | Transcripts | ✅ | Per call detail |
 | Delete call | ✅ | VAPI delete + cookie hide so refresh doesn’t bring it back |
 | Objection playbook | ✅ | `prompts/objections.md` |
-| Groq via VAPI | ✅ | `llama-3.3-70b-versatile` · short `maxTokens` for snappy replies |
+| Groq via VAPI | ✅ | `openai/gpt-oss-120b` · `maxTokens` 1024 so reasoning tokens do not empty the spoken reply |
 | Dark responsive UI | ✅ | Phones / tablets / desktop |
 | Favicon / branding | ✅ | Vantora |
 | Autopilot (auto leads + auto dial) | 🔜 | Designed in §14 — not fully coded yet |
@@ -499,7 +499,7 @@ Or `npm run dev` — picks a free port from 3000 and opens Chrome.
 | Web UI / APIs | `web/**` | `cd web` → `npx vercel --prod --yes` |
 | Secrets | `.env` + Vercel env | Redeploy web after `NEXT_PUBLIC_*` changes |
 
-Default stack: Groq `llama-3.3-70b-versatile` · VAPI voice **Elliot** · recording **ON**.
+Default stack: Groq `openai/gpt-oss-120b` · VAPI voice **Elliot** · recording **ON**.
 
 ---
 
@@ -552,7 +552,7 @@ Ways to make Alex **faster, cheaper, and more stable** without changing the prod
 
 | Technique | Why it helps | Effort |
 |-----------|--------------|--------|
-| Keep **short `maxTokens`** (already ~110) + tight prompts | Fewer tokens = lower Groq/VAPI cost + snappier TTS | Low |
+| Keep prompts tight; use `maxTokens` 1024 | Reasoning tokens count toward the cap — 110-160 can empty the spoken reply | Low |
 | Prefer **one STT language per call** (already locked) | Multi-language STT is slower / noisier; dedicated `en` / `ur` is cleaner | Done |
 | Tune **endpointing** (Deepgram 300ms + start/stop speaking plans) | Fewer false barge-ins and fewer “I didn’t hear you” loops | Done / tweak |
 | **Client hangup hard-stop** after goodbye (already) | Don’t rely only on LLM `endCall` — STT miss / tool miss still cuts the line | Done |

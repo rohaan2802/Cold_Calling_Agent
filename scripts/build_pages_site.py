@@ -33,7 +33,7 @@ def readme() -> str:
 [![Next.js](https://img.shields.io/badge/Next.js-15-black?style=for-the-badge&logo=nextdotjs&logoColor=white)]({REPO}/tree/main/web)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?style=for-the-badge&logo=typescript&logoColor=white)]({REPO}/tree/main/web)
 [![VAPI](https://img.shields.io/badge/Voice-VAPI-0f766e?style=for-the-badge)]({REPO})
-[![Groq](https://img.shields.io/badge/LLM-Groq%20Llama%203.3-f55036?style=for-the-badge)]({REPO})
+[![Groq](https://img.shields.io/badge/LLM-Groq%20GPT--OSS%20120B-f55036?style=for-the-badge)]({REPO})
 [![Deepgram](https://img.shields.io/badge/STT-Deepgram%20Nova--3-13ef93?style=for-the-badge&logoColor=black)]({REPO})
 [![Vercel](https://img.shields.io/badge/Deploy-Vercel-000?style=for-the-badge&logo=vercel)]({DEMO})
 [![GitHub Actions](https://img.shields.io/badge/CI-Archive%20Workflow-2088FF?style=for-the-badge&logo=githubactions&logoColor=white)]({REPO}/tree/main/.github/workflows)
@@ -156,7 +156,7 @@ Related docs:
 | UI / API | Next.js 15 (App Router) + TypeScript | Single deployable product on Vercel |
 | Voice orchestration | VAPI | Web + phone assistants, webhooks |
 | STT | Deepgram Nova-3 | Low-latency transcription |
-| LLM | Groq Llama 3.3 | Fast replies for natural conversation |
+| LLM | Groq GPT-OSS 120B | Fast replies for natural conversation |
 | TTS | VAPI Elliot V2 | Human-like English; Roman Urdu for UR mode |
 | Hosting | Vercel (product) + GitHub Pages (case study) | Split demo vs portfolio |
 | Archive | GitHub Actions + Contents API | Free permanence after VAPI expiry |
@@ -165,7 +165,7 @@ Related docs:
 
 ## Architecture
 
-**Voice path:** Browser/Phone → VAPI → Deepgram STT → Groq Llama 3.3 → Elliot TTS.
+**Voice path:** Browser/Phone → VAPI → Deepgram STT → Groq GPT-OSS 120B → Elliot TTS.
 
 **Ops path:** end-of-call webhook → GitHub Action → `web/public/call-archive/` → Vercel redeploy.
 
@@ -286,7 +286,7 @@ Windows one-click: double-click [`RUN.cmd`](RUN.cmd).
 | | Detail |
 |--|--------|
 | **Inputs** | Browser mic or E.164 US phone, language choice, VAPI + Groq credentials |
-| **Methods** | VAPI orchestration · Deepgram Nova-3 · Groq Llama 3.3 · Elliot TTS V2 · Next.js 15 · GitHub Actions archive |
+| **Methods** | VAPI orchestration · Deepgram Nova-3 · Groq GPT-OSS 120B · Elliot TTS V2 · Next.js 15 · GitHub Actions archive |
 | **Saved outputs** | `web/public/call-archive/index.json` + audio · History rows · optional CSV |
 | **Verification** | `npm run build` · live Call Agent · History refresh · archive Pull when tokens configured |
 
@@ -483,12 +483,12 @@ def index_html() -> str:
 <h2 class="reveal">Overview</h2>
 <div class="reveal">
 <p><strong>Cold_Calling_Agent</strong> packages a working cold-calling voice product and a portfolio presentation. The interactive app lives under <code>web/</code> (Vercel). This site is the recruiter-facing GitHub Pages case study with the same figures as the README.</p>
-<p>It demonstrates production voice patterns: VAPI orchestration, Deepgram STT, Groq Llama 3.3, Elliot TTS, hybrid call history, and a free permanent recording archive that survives provider retention.</p>
+<p>It demonstrates production voice patterns: VAPI orchestration, Deepgram STT, Groq GPT-OSS 120B, Elliot TTS, hybrid call history, and a free permanent recording archive that survives provider retention.</p>
 <div class="grid">
 <div class="card"><span class="tag">Product</span><h3>Call Agent</h3><p>Browser mic sessions with English or Urdu lock and natural turn-taking.</p></div>
 <div class="card"><span class="tag">Telephony</span><h3>Outbound dialer</h3><p>Place real +1 calls through a VAPI phone number when credits allow.</p></div>
 <div class="card"><span class="tag">Ops</span><h3>Permanent archive</h3><p>Webhook / Pull / daily cron → GitHub → Vercel <code>(A)</code> badges.</p></div>
-<div class="card"><span class="tag">Stack</span><h3>Next.js · VAPI · Groq</h3><p>Deepgram Nova-3 STT, Llama 3.3, Elliot TTS V2.</p></div>
+<div class="card"><span class="tag">Stack</span><h3>Next.js · VAPI · Groq</h3><p>Deepgram Nova-3 STT, GPT-OSS 120B, Elliot TTS V2.</p></div>
 </div>
 </div></div></section>
 
@@ -551,7 +551,7 @@ def index_html() -> str:
 <tr><td>UI / API</td><td>Next.js 15 + TypeScript</td></tr>
 <tr><td>Voice</td><td>VAPI (web + phone)</td></tr>
 <tr><td>STT</td><td>Deepgram Nova-3</td></tr>
-<tr><td>LLM</td><td>Groq Llama 3.3</td></tr>
+<tr><td>LLM</td><td>Groq GPT-OSS 120B</td></tr>
 <tr><td>TTS</td><td>Elliot TTS V2</td></tr>
 <tr><td>Hosting</td><td>Vercel product · GitHub Pages case study</td></tr>
 <tr><td>Archive</td><td>GitHub Actions + Contents API</td></tr>
