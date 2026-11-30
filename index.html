@@ -254,7 +254,7 @@
 <p class="sub reveal">This demo is locked so only the owner can open it.</p>
 <p class="reveal">Every page redirects to <code>/login</code>, and every API returns <code>401</code> without a valid signed session cookie (<code>HttpOnly</code>, <code>Secure</code> in production, <code>SameSite=Lax</code>, 12 hours). The only paths reachable while signed out are <code>/login</code>, <code>POST /api/auth/login</code>, the static files the login page needs, and <code>POST /api/webhook</code> (protected by <code>VAPI_WEBHOOK_SECRET</code>, not the cookie). There are no default passwords. If any of the three login env vars is missing, login returns <code>503</code> until you set them and redeploy. The login page shows a visible lockout note; <code>429</code> errors include a countdown of the remaining wait.</p>
 <p class="reveal"><strong>Webhook:</strong> in VAPI set Server URL to <code>https://&lt;your-vercel-domain&gt;/api/webhook</code> and put the same value as <code>VAPI_WEBHOOK_SECRET</code> in the Secret field. Requests without that header get <code>401</code>.</p>
-<!--<p class="reveal">Lockout rules: <a href="#lockout">Lockout</a>.</p>-->
+<p class="reveal">Lockout rules: <a href="#lockout">Lockout</a>.</p>
 <h3 class="reveal">Archive workflow</h3>
 <ol class="reveal">
 <li>A call ends. VAPI POSTs <code>/api/webhook</code> with <code>X-Vapi-Secret</code>. The app checks the secret, skips a repeat of the same call for 10 minutes, and dispatches the GitHub Action.</li>
