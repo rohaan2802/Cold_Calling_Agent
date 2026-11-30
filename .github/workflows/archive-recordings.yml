@@ -137,8 +137,8 @@ jobs:
         id: commit
         if: always() && (steps.sync.outputs.code == '0' || steps.sync.outputs.code == '2') && steps.verify.outcome == 'success'
         run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git config user.name "rohaan2802"
+          git config user.email "m.rohaanarshad@gmail.com"
           git add web/public/call-archive/
           if git diff --cached --quiet; then
             echo "changed=false" >> "$GITHUB_OUTPUT"
